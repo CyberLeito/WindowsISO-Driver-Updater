@@ -36,7 +36,7 @@ function Show-UpdateWindow {
     if ($appIcon) { $form.Icon = $appIcon }
     $form.StartPosition = 'CenterScreen'
     $form.AutoScaleMode = 'Dpi'
-    $form.ClientSize = [Drawing.Size]::new(960,650)
+    $form.ClientSize = [Drawing.Size]::new(960,672)
     $form.MinimumSize = [Drawing.Size]::new(850,530)
     $form.BackColor = [Drawing.Color]::FromArgb(245,248,252)
     $form.Font = [Drawing.Font]::new('Segoe UI',10)
@@ -47,9 +47,9 @@ function Show-UpdateWindow {
     $layout = [Windows.Forms.TableLayoutPanel]::new()
     $layout.Dock = 'Fill'
     $layout.ColumnCount = 1
-    $layout.RowCount = 9
+    $layout.RowCount = 10
     $layout.Margin = [Windows.Forms.Padding]::new(0)
-    foreach ($height in 44,26,22,48,44,28,0,54,20) {
+    foreach ($height in 44,26,22,48,44,28,0,54,20,22) {
         if ($height) { $row = [Windows.Forms.RowStyle]::new('Absolute',$height) }
         else { $row = [Windows.Forms.RowStyle]::new('Percent',100) }
         $null = $layout.RowStyles.Add($row)
@@ -177,6 +177,7 @@ function Show-UpdateWindow {
     $stepBar.Margin = [Windows.Forms.Padding]::new(0,2,0,4)
     $stepBar.Style = 'Marquee'
     $layout.Controls.Add($stepBar,0,8)
+    $layout.Controls.Add((New-Label 'iXploid 2026' 9 $muted),0,9)
     $form.AcceptButton = $ok
     $updateReady = {
         $available = @($state.Catalog | Where-Object { $_.Setup -or $includeWindows.Checked })

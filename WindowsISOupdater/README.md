@@ -1,5 +1,9 @@
 # Windows 11 ISO driver updater
 
+To install, run the standalone launcher from the folder where you want the project. It downloads the GitHub archive, creates the WindowsISO-Driver-Updater folder and opens the app. Use the launcher in that folder for later runs.
+
+The download contains separate tools.7z and drivers.7z archives. The included portable 7-Zip unpacks the tools during setup. The updater manages the driver archive separately.
+
 ## Update an image
 
 1. Put a new Windows 11 x64 ISO directly in [ISO](../ISO/). If you have an answer file, place it beside the ISO as `ISO\autounattend.xml` before starting. Use standard Windows installation media with `sources\boot.wim` and either `sources\install.wim` or `sources\install.esd`.

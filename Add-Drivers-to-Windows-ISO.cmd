@@ -10,10 +10,17 @@ rem A standalone launcher installs the GitHub copy beside itself.
 set "UPDATER_LAUNCHER=%~f0"
 "%engine%" -NoProfile -STA -Command "$source = [IO.File]::ReadAllText($env:UPDATER_LAUNCHER); $offset = $source.LastIndexOf('# GitHub bootstrap'); if ($offset -lt 0) { exit 1 }; & ([scriptblock]::Create($source.Substring($offset)))"
 if errorlevel 1 goto install_failed
+if exist "%updater%" goto installed
 if not exist "%~dp0WindowsISO-Driver-Updater\Add-Drivers-to-Windows-ISO.cmd" goto install_failed
 if not exist "%~dp0WindowsISO-Driver-Updater\WindowsISOupdater\tools\Update-ISO.ps1" goto install_failed
+call "%~dp0WindowsISO-Driver-Updater\Add-Drivers-to-Windows-ISO.cmd" %*
+if errorlevel 1 goto launch_failed
 rem Leave the batch context before deleting the standalone file.
 (goto) 2>nul & del /f /q "%~f0"
+
+:launch_failed
+echo The project was downloaded. Run its launcher to retry.
+exit /b 1
 
 :install_failed
 echo Installation stopped. The original launcher is still here.
@@ -39,7 +46,38 @@ $destination = Join-Path $parent.FullName $projectName
 $staging = Join-Path $parent.FullName ('.' + $projectName + '-' + [guid]::NewGuid().ToString('N'))
 $created = $false
 
+function Expand-UpdaterTools {
+    param([string]$Project)
+    $data = Join-Path $Project 'WindowsISOupdater'
+    $archive = Join-Path $data 'tools.7z'
+    $zip = Join-Path $data 'tools\7-Zip\7z.exe'
+    if (-not [IO.File]::Exists($archive) -or -not [IO.File]::Exists($zip)) {
+        throw 'The tools archive or portable 7-Zip is missing.'
+    }
+    Write-Host 'Unpacking the updater tools...'
+    $expanded = Join-Path $staging 'expanded'
+    & $zip x -y -bsp0 -bso0 "-o$expanded" $archive
+    if ($LASTEXITCODE -ne 0) { throw '7-Zip could not unpack the tools archive.' }
+    $tools = Join-Path $expanded 'tools'
+    foreach ($name in 'Update-ISO.ps1','Invoke-Update.ps1','ProgressWindow.ps1','DISM\dism.exe','Oscdimg\oscdimg.exe') {
+        if (-not [IO.File]::Exists((Join-Path $tools $name))) { throw "Missing tool in the archive: $name" }
+    }
+    # Publish the entry point last so a partial extraction cannot start the app.
+    $target = Join-Path $data 'tools'
+    foreach ($item in Get-ChildItem -LiteralPath $tools -Force) {
+        if ($item.Name -eq 'Update-ISO.ps1') { continue }
+        Move-Item -LiteralPath $item.FullName -Destination $target
+    }
+    Move-Item -LiteralPath (Join-Path $tools 'Update-ISO.ps1') -Destination $target
+}
+
 try {
+    if ([IO.File]::Exists((Join-Path $parent.FullName 'WindowsISOupdater\tools.7z'))) {
+        $null = [IO.Directory]::CreateDirectory($staging)
+        $created = $true
+        Expand-UpdaterTools -Project $parent.FullName
+        exit 0
+    }
     if ($parent.Name -eq $projectName -or [IO.Directory]::Exists((Join-Path $parent.FullName 'WindowsISOupdater'))) {
         throw 'This project is missing its updater script. Restore the project files before running it.'
     }
@@ -61,6 +99,10 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $staging)
     $project = Join-Path $staging "$projectName-main"
+    if ([IO.File]::Exists((Join-Path $project 'WindowsISOupdater\tools.7z')) -and
+        -not [IO.File]::Exists((Join-Path $project 'WindowsISOupdater\tools\Update-ISO.ps1'))) {
+        Expand-UpdaterTools -Project $project
+    }
     $required = @(
         'Add-Drivers-to-Windows-ISO.cmd'
         'WindowsISOupdater\drivers\drivers.7z'
@@ -104,7 +146,7 @@ try {
     # Publish only a complete project. Keep the launcher supplied by GitHub.
     [IO.Directory]::Move($project, $destination)
     Write-Host "Installed in $destination"
-    Write-Host 'Run Add-Drivers-to-Windows-ISO.cmd inside that folder to open the updater.'
+    Write-Host 'Opening the Windows ISO updater...'
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1

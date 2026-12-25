@@ -1,0 +1,7 @@
+# The download ZIP uses the packed tools. The repository keeps the readable sources.
+WindowsISOupdater/tools/DISM export-ignore
+WindowsISOupdater/tools/Oscdimg export-ignore
+WindowsISOupdater/tools/*.ps1 export-ignore
+WindowsISOupdater/tools/*.cmd export-ignore
+WindowsISOupdater/tools/*.csv export-ignore
+WindowsISOupdater/tools.7z binary
