@@ -113,6 +113,16 @@ function Get-InterruptedRuns {
     }
 }
 
+function Test-RecoveryNeeded {
+    if (Get-InterruptedRuns) { return $true }
+    if ([IO.Directory]::Exists($stageParent)) {
+        return [bool](Get-ChildItem -LiteralPath $stageParent -Directory -Force | Where-Object {
+            $_.Name -match '^Stage-\d{8}-\d{6}-[0-9a-f]{8}$'
+        })
+    }
+    return $false
+}
+
 function Invoke-Recovery {
     $runs = @(Get-InterruptedRuns)
     $failed = 0

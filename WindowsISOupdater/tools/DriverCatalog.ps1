@@ -1,10 +1,11 @@
 function Get-SelectionPath {
-    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    param([string]$Sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
     Join-Path $Root "settings\$sid.json"
 }
 
 function Get-ExcludedDrivers {
-    $path = Get-SelectionPath
+    param([string]$Sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    $path = Get-SelectionPath -Sid $Sid
     if ([IO.File]::Exists($path)) {
         $settings = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
         $settings.Excluded
@@ -111,6 +112,19 @@ function Get-DriverCatalog {
         }
     }
     $items | Sort-Object Key
+}
+
+function Write-ImageDriverReport {
+    param([object[]]$Plan)
+    $included = foreach ($item in $Plan) {
+        "$($item.Image).wim index $($item.Index) - $($item.Name)"
+        if ($item.Drivers.Count) {
+            foreach ($group in Get-DriverCatalog -Drivers $item.Drivers) { $group.Label }
+        } else { 'No drivers added.' }
+        ''
+    }
+    [IO.File]::WriteAllLines("$RunLogPath\IncludedDrivers.txt",[string[]]$included,[Text.Encoding]::UTF8)
+    $included
 }
 
 function Write-DriverList {

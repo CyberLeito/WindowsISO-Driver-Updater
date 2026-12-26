@@ -123,7 +123,11 @@ function Invoke-Tool {
             $tasks[$channel] = $readers[$channel].ReadLineAsync()
             if (-not $line.Trim()) { continue }
             $native.WriteLine($line)
-            if ($channel -eq 1) { Write-Status "$tool - $line"; continue }
+            if ($channel -eq 1) {
+                Write-Status "$tool - $line"
+                if ($TotalDrivers) { $output.Add($line) }
+                continue
+            }
             $output.Add($line)
             if ($CopyBytes -and $line -match '\s(\d+)\s+([A-Za-z]:\\.+)$') {
                 $copied += $fileSize
@@ -156,6 +160,10 @@ function Invoke-Tool {
         $native.WriteLine("Exit code $($process.ExitCode) in $($clock.Elapsed)")
         $outcome = if ($process.ExitCode -in $AllowedExitCodes) { 'completed' } else { 'failed' }
         Write-Status "$operation $outcome (exit code $($process.ExitCode)) in $($clock.Elapsed.ToString('hh\:mm\:ss\.fff'))."
+        if ($TotalDrivers -and $verb -eq '/Add-Driver') {
+            # Only driver additions can have a mix of successful and failed packages.
+            return [pscustomobject]@{ExitCode=$process.ExitCode;Lines=$output.ToArray()}
+        }
         if ($process.ExitCode -notin $AllowedExitCodes) {
             throw "$operation returned $($process.ExitCode). See $NativeLog."
         }
@@ -251,6 +259,55 @@ function Wait-WimRelease {
     }
 }
 
+function Add-DriverFailure {
+    param($Driver,[string]$ImageName,[string]$Reason,$Results)
+    $Results.Skipped.Add([pscustomobject]@{Image=$ImageName;Inf=$Driver.InfPath;Reason=$Reason})
+    Write-Status "WARNING $ImageName skipped $($Driver.InfPath). $Reason"
+}
+
+function Add-DriverBatch {
+    param([object[]]$Drivers,[string]$ImageName,$Results,[int]$TotalDrivers)
+    $arguments = @("/Image:$MountPath",'/Add-Driver') + @($Drivers | ForEach-Object { "/Driver:$($_.InfPath)" })
+    $processed = $Results.Added.Count + $Results.Skipped.Count
+    $response = Invoke-Dism -Arguments $arguments -CompletedDrivers $processed -TotalDrivers $TotalDrivers
+    if ($response.ExitCode -in 112,740) { throw "DISM cannot service the image (exit $($response.ExitCode)). See $NativeLog." }
+
+    # DISM may stop partway through a batch or report failures and keep going.
+    $reported = @{}
+    foreach ($line in $response.Lines) {
+        if ($line -match 'Installing\s+(\d+)\s+of\s+\d+\s+-\s+(.+?\.inf)\s*:\s*(.*)$') {
+            $index = [int]$Matches[1] - 1
+            if ($index -ge 0 -and $index -lt $Drivers.Count) { $reported[$index] = $Matches[3].Trim() }
+        }
+    }
+    $pending = @()
+    for ($i = 0; $i -lt $Drivers.Count; $i++) {
+        $status = $reported[$i]
+        if ($status -match 'error|fail|could not|cannot|not installed|not applicable|skipped|invalid|not found|unable') {
+            Add-DriverFailure -Driver $Drivers[$i] -ImageName $ImageName -Reason $status -Results $Results
+        } elseif ($response.ExitCode -eq 0 -or $status -match 'successfully|already (installed|present|staged)') {
+            $Results.Added.Add($Drivers[$i])
+        } else { $pending += $Drivers[$i] }
+    }
+    if (-not $pending.Count) { return }
+    if ($Drivers.Count -eq 1) {
+        $detail = $response.Lines | Where-Object { $_ -match 'error|fail|cannot|could not|not found|unable' } | Select-Object -Last 1
+        $reason = "DISM exit $($response.ExitCode). $detail".Trim()
+        Add-DriverFailure -Driver $Drivers[0] -ImageName $ImageName -Reason $reason -Results $Results
+        return
+    }
+
+    Write-Status "$ImageName retrying $($pending.Count) unresolved driver(s) after DISM exit $($response.ExitCode)."
+    if ($pending.Count -lt $Drivers.Count) {
+        Add-DriverBatch -Drivers $pending -ImageName $ImageName -Results $Results -TotalDrivers $TotalDrivers
+    } else {
+        # A failure before the first status line gives no package number. Bisect that batch only.
+        $middle = [int][Math]::Floor($pending.Count / 2)
+        Add-DriverBatch -Drivers $pending[0..($middle-1)] -ImageName $ImageName -Results $Results -TotalDrivers $TotalDrivers
+        Add-DriverBatch -Drivers $pending[$middle..($pending.Count-1)] -ImageName $ImageName -Results $Results -TotalDrivers $TotalDrivers
+    }
+}
+
 function Service-WimIndex {
     param([string]$WimFile,[int]$Index,[object[]]$Drivers,[double]$End)
     $name = "$([IO.Path]::GetFileNameWithoutExtension($WimFile))-index-$Index"
@@ -265,19 +322,31 @@ function Service-WimIndex {
             [IO.Directory]::Exists((Join-Path $MountPath 'Windows\System32\DriverStore\FileRepository'))
         }
     } -End ($start + 0.15*$span)
-    Invoke-Step "Check $name dependencies" { Assert-InboxDependencies -Drivers $Drivers -ImageName $name } -End ($start + 0.17*$span)
+    $results = @{
+        Added = [Collections.Generic.List[object]]::new()
+        Skipped = [Collections.Generic.List[object]]::new()
+    }
+    $eligible = @(Invoke-Step "Check $name dependencies" {
+        $sections = @{}
+        foreach ($driver in $Drivers) {
+            $reason = Get-DriverDependencyError -Driver $driver -Sections $sections
+            if ($reason) {
+                Add-DriverFailure -Driver $driver -ImageName $name -Reason $reason -Results $results
+            } else { $driver }
+        }
+    } -End ($start + 0.17*$span))
     Invoke-Step "Add drivers to $name" {
-        $batches = @(Get-DriverBatches -Drivers $Drivers)
-        $processed = 0
+        $batches = @(Get-DriverBatches -Drivers $eligible)
+        $processed = $results.Skipped.Count
         $number = 0
         foreach ($batch in $batches) {
             $number++
-            $amount = $batch.Arguments.Count
+            $amount = $batch.Drivers.Count
             $label = "$name - batch $number of $($batches.Count) - $($batch.Pass) ($amount packages)"
             Write-Status "Starting $label"
             Set-StepProgress -Percent (100*$processed/$Drivers.Count) -Description $label
-            $null = Invoke-Dism -Arguments (@("/Image:$MountPath",'/Add-Driver') + $batch.Arguments) -CompletedDrivers $processed -TotalDrivers $Drivers.Count
-            $processed += $amount
+            Add-DriverBatch -Drivers $batch.Drivers -ImageName $name -Results $results -TotalDrivers $Drivers.Count
+            $processed = $results.Added.Count + $results.Skipped.Count
             Write-Status "$name processed $processed of $($Drivers.Count) packages."
             Set-StepProgress -Percent (100*$processed/$Drivers.Count) -Description $label
         }
@@ -287,4 +356,6 @@ function Service-WimIndex {
         Wait-WimRelease
         $script:WimPending = $false
     } -End $End
+    Write-Status "$name completed with $($results.Added.Count) packages added and $($results.Skipped.Count) skipped."
+    return $results
 }

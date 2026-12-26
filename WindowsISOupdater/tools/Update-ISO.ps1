@@ -32,6 +32,7 @@ try {
         if ($IncludeWindowsDrivers) { $options.IncludeWindowsDrivers = $true }
         if (-not $IsoPath) {
             $folder = Join-Path $project 'ISO'
+            $null = [IO.Directory]::CreateDirectory($folder)
             $choices = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.iso' | Sort-Object Name)
             if ($choices.Count -eq 1) { $IsoPath = $choices[0].FullName }
             elseif ($Console) {
@@ -63,19 +64,6 @@ try {
             if ($answer.PSIsContainer -or $answer.Extension -ne '.xml') { throw 'The answer file must be an XML file.' }
             $options.AnswerFile = $answer.FullName
         }
-    }
-    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-    if (-not $VerifyDrivers -and -not $ReviewOnly -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        $engine = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $arguments = @('-NoProfile','-STA','-File',('"' + $PSCommandPath + '"'),'-MountTimeoutSeconds',$MountTimeoutSeconds)
-        if ($Cleanup) { $arguments += '-Cleanup' }
-        if ($IncludeWindowsDrivers) { $arguments += '-IncludeWindowsDrivers' }
-        if ($options.ContainsKey('IsoPath')) { $arguments += @('-IsoPath',('"' + $options.IsoPath + '"')) }
-        if ($options.ContainsKey('AnswerFile')) { $arguments += @('-AnswerFile',('"' + $options.AnswerFile + '"')) }
-        $style = 'Hidden'
-        if ($Console) { $arguments += '-Console'; $style = 'Normal' }
-        Start-Process -FilePath $engine -Verb RunAs -ArgumentList $arguments -WorkingDirectory $project -WindowStyle $style
-        return
     }
     if ($Console) { & $worker @options; return }
     . "$PSScriptRoot\DriverCatalog.ps1"

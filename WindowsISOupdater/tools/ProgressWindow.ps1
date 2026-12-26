@@ -189,6 +189,7 @@ function Show-UpdateWindow {
     $startTask = {
         param([string]$operation,[hashtable]$parameters)
         $state.Mode = $operation
+        $state.Skipped = 0
         $state.Detected.Clear()
         $chooseIso.Enabled = $false
         $chooseDrivers.Enabled = $false
@@ -292,7 +293,10 @@ function Show-UpdateWindow {
                     $openLogs.Tag = $message.Path
                     $openLogs.Enabled = $true
                 }
-                'Output' { $openFolder.Tag = $message.Path }
+                'Output' {
+                    $openFolder.Tag = $message.Path
+                    $state.Skipped = [int]$message.Skipped
+                }
                 'Detected' { $state.Detected.Add($message.Text) }
                 'Catalog' {
                     $state.Catalog = $message.Items
@@ -358,6 +362,10 @@ function Show-UpdateWindow {
                     default {'ISO build completed'}
                 }
                 $description.Text = "$result in $duration."
+                if ($state.Skipped) {
+                    $description.ForeColor = [Drawing.Color]::DarkGoldenrod
+                    $description.Text += " $($state.Skipped) driver additions skipped. See the activity log."
+                }
                 if ($openFolder.Tag -and [IO.File]::Exists([string]$openFolder.Tag)) {
                     $footer.ColumnStyles[2].Width = 135
                     $openFolder.Enabled = $true

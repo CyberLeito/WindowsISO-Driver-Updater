@@ -24,8 +24,8 @@ function Get-ApprovedDrivers {
         $driver | Add-Member -NotePropertyName SelectionKey -NotePropertyValue $family.Key
         foreach ($field in 'InfPath','CatalogPath') {
             $path = [IO.Path]::GetFullPath((Join-Path $driverRoot $driver.$field))
-            if (-not $path.StartsWith("$driverRoot\drivers\",[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($path)) {
-                throw "Missing or invalid driver file $($driver.$field)"
+            if (-not $path.StartsWith("$driverRoot\drivers\",[StringComparison]::OrdinalIgnoreCase)) {
+                throw "Invalid driver path $($driver.$field)"
             }
             $driver.$field = $path
         }
@@ -109,37 +109,37 @@ function Get-DriverBatches {
         $argument = "/Driver:$($driver.InfPath)"
         # Leave space for the executable, quoted arguments, image and log paths.
         if ($batch.Count -and ($component -ne $pass -or ($length + $argument.Length + 3) -gt 30000)) {
-            [pscustomobject]@{Pass=$pass;Arguments=$batch}
+            [pscustomobject]@{Pass=$pass;Drivers=$batch}
             $batch = @()
             $length = 0
         }
         $pass = $component
-        $batch += $argument
+        $batch += $driver
         $length += $argument.Length + 3
     }
-    if ($batch.Count) { [pscustomobject]@{Pass=$pass;Arguments=$batch} }
+    if ($batch.Count) { [pscustomobject]@{Pass=$pass;Drivers=$batch} }
 }
 
-function Assert-InboxDependencies {
-    param([object[]]$Drivers, [string]$ImageName)
-    $sections = @{}
-    foreach ($driver in $Drivers) {
-        foreach ($name in @($driver.InboxFiles -split ';' | Where-Object { $_ })) {
-            if (-not [IO.File]::Exists((Join-Path $MountPath "Windows\System32\drivers\$name"))) {
-                throw "$ImageName is missing $name required by $($driver.InfPath)."
-            }
+function Get-DriverDependencyError {
+    param($Driver, [hashtable]$Sections)
+    foreach ($path in $Driver.InfPath,$Driver.CatalogPath) {
+        if (-not [IO.File]::Exists($path)) { return "Missing package file $path" }
+    }
+    foreach ($name in @($Driver.InboxFiles -split ';' | Where-Object { $_ })) {
+        if (-not [IO.File]::Exists((Join-Path $MountPath "Windows\System32\drivers\$name"))) {
+            return "The image is missing $name."
         }
-        foreach ($name in @($driver.Include -split ';' | Where-Object { $_ })) {
-            if (-not $sections.ContainsKey($name)) {
-                $path = Join-Path $MountPath "Windows\INF\$name"
-                if (-not [IO.File]::Exists($path)) { throw "$ImageName is missing required Windows INF $name." }
-                $sections[$name] = @(Get-Content -LiteralPath $path | ForEach-Object {
-                    if ($_ -match '^\s*\[([^\]]+)\]') { $Matches[1].Trim() }
-                })
-            }
-            foreach ($needed in @($driver.Needs -split ';' | Where-Object { $_ })) {
-                if ($needed -notin $sections[$name]) { throw "$ImageName is missing section [$needed] in $name." }
-            }
+    }
+    foreach ($name in @($Driver.Include -split ';' | Where-Object { $_ })) {
+        if (-not $Sections.ContainsKey($name)) {
+            $path = Join-Path $MountPath "Windows\INF\$name"
+            if (-not [IO.File]::Exists($path)) { return "The image is missing required Windows INF $name." }
+            $Sections[$name] = @(Get-Content -LiteralPath $path | ForEach-Object {
+                if ($_ -match '^\s*\[([^\]]+)\]') { $Matches[1].Trim() }
+            })
+        }
+        foreach ($needed in @($Driver.Needs -split ';' | Where-Object { $_ })) {
+            if ($needed -notin $Sections[$name]) { return "The image is missing section [$needed] in $name." }
         }
     }
 }

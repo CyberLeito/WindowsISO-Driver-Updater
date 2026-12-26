@@ -50,14 +50,25 @@ if ($AnswerFile) {
 $serviceStart = $overall
 $weight = 0
 $totalWeight = $plan.Count + [int]$IncludeWindowsDrivers.IsPresent
+$addedCount = 0
+$skipped = [Collections.Generic.List[object]]::new()
 foreach ($item in $plan) {
     $weight++
     if ($item.Image -eq 'install') { $weight++ }
     $wim = if ($item.Image -eq 'boot') { $bootWim } else { $installWim }
     $target = $serviceStart + (90-$serviceStart)*$weight/$totalWeight
-    Service-WimIndex -WimFile $wim -Index $item.Index -Drivers $item.Drivers -End $target
+    $result = Service-WimIndex -WimFile $wim -Index $item.Index -Drivers $item.Drivers -End $target
+    $item.Drivers = $result.Added.ToArray()
+    $addedCount += $item.Drivers.Count
+    $skipped.AddRange($result.Skipped)
 }
+if ($skipped.Count) {
+    $skipped | Export-Csv -LiteralPath "$RunLogPath\SkippedDrivers.csv" -Encoding UTF8 -NoTypeInformation
+    Write-Status "WARNING $($skipped.Count) driver additions skipped. See SkippedDrivers.csv for the image, INF and reason."
+}
+if (-not $addedCount) { throw 'No drivers were added to any image. See SkippedDrivers.csv for details.' }
 Invoke-Step 'Add the driver report to the ISO root' {
+    $included = @(Write-ImageDriverReport -Plan $plan)
     $report = Join-Path $MediaPath 'Drivers Added by iXploiD.txt'
     if ([IO.File]::Exists($report)) { Clear-WritableFile $report }
     $lines = @('Drivers Added by iXploiD', '') + $included
@@ -92,10 +103,12 @@ Invoke-Step 'Save the finished ISO' {
         Output = $outputIso
         BootIndexes = $bootImages.Index
         WindowsDrivers = $IncludeWindowsDrivers.IsPresent
+        AddedDrivers = $addedCount
+        SkippedDrivers = $skipped.Count
         ProIndex = if ($IncludeWindowsDrivers) { $pro.Index } else { $null }
         ProVersion = $pro.Version
         Elapsed = $RunClock.Elapsed.ToString()
     } | ConvertTo-Json | Set-Content -LiteralPath "$RunLogPath\Build-Result.json" -Encoding UTF8
     Write-Status "Created ISO $outputIso"
-    if ($Events) { $Events.Enqueue(@{Kind='Output';Path=$outputIso}) }
+    if ($Events) { $Events.Enqueue(@{Kind='Output';Path=$outputIso;Skipped=$skipped.Count}) }
 } -End 98

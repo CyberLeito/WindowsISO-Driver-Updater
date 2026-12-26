@@ -18,6 +18,9 @@ param(
     [Parameter(Mandatory,ParameterSetName='Drivers')][switch]$VerifyDrivers,
     [Parameter(Mandatory,ParameterSetName='Cleanup')][Alias('CompressDrivers')][switch]$Cleanup,
     [Parameter(Mandatory,ParameterSetName='Prepare')][switch]$Prepare,
+    [Parameter(Mandatory,ParameterSetName='Recovery')][switch]$RecoverOnly,
+    [Parameter(ParameterSetName='Build')][ValidatePattern('^\d{8}-\d{6}-[0-9a-f]{8}$')][string]$RunId,
+    [Parameter(ParameterSetName='Build')][ValidatePattern('^S-\d+(?:-\d+)+$')][string]$RequestingSid,
     [ValidateRange(10,1800)][int]$MountTimeoutSeconds = 180,
     [object]$Events
 )
@@ -44,7 +47,7 @@ $DismModule = Join-Path $PSScriptRoot 'DISM\Dism.psd1'
 $OscdimgPath = Join-Path $PSScriptRoot 'Oscdimg\oscdimg.exe'
 $dirty = Join-Path $driverRoot 'Changed'
 $stageParent = Join-Path $Root 'work'
-$runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+if (-not $RunId) { $RunId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8) }
 $stage = Join-Path $stageParent "Stage-$runId"
 $packStage = Join-Path $stageParent "Pack-$runId"
 $MediaPath = Join-Path $stage 'Media'
@@ -71,6 +74,46 @@ $RecoveryFile = Join-Path $RunLogPath 'Recovery.json'
 
 if ($IsoPath) { $source = Get-Item -LiteralPath $IsoPath }
 
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+$administrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $RequestingSid) { $RequestingSid = $identity.User.Value }
+
+# Keep the window and the driver's selections in the interactive user's session.
+if (-not $administrator -and $PSCmdlet.ParameterSetName -in 'Build','Prepare','Cleanup','Recovery') {
+    if ($RecoverOnly -or $PSBoundParameters.ContainsKey('RunId')) { throw 'Windows did not grant administrator access.' }
+    $build = $PSCmdlet.ParameterSetName -eq 'Build'
+    $needsRecovery = -not $build -and (Test-RecoveryNeeded)
+    if ($build -or $needsRecovery) {
+        $action = if ($build) { 'build the ISO' } else { 'recover interrupted WIM mounts' }
+        $message = "Waiting for administrator approval to $action."
+        if ($Events) {
+            $Events.Enqueue(@{Kind='Log';Text="[$(Get-Date -Format 'dd HH:mm:ss')] $message"})
+            Set-StepProgress -Description $message
+        } else { Write-Host $message }
+        $engine = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $arguments = @('-NoProfile','-NonInteractive','-STA','-File',('"' + $PSCommandPath + '"'),'-MountTimeoutSeconds',$MountTimeoutSeconds)
+        if ($build) {
+            $arguments += @('-RunId',$RunId,'-RequestingSid',$RequestingSid,'-IsoPath',('"' + $IsoPath + '"'))
+            if ($IncludeWindowsDrivers) { $arguments += '-IncludeWindowsDrivers' }
+            if ($AnswerFile) { $arguments += @('-AnswerFile',('"' + $AnswerFile + '"')) }
+        } else { $arguments += '-RecoverOnly' }
+        try {
+            $process = Start-Process -FilePath $engine -Verb RunAs -ArgumentList $arguments -WorkingDirectory "$env:SystemRoot\System32" -WindowStyle Hidden -PassThru
+        } catch {
+            throw "Could not start the administrator process to $action. $($_.Exception.Message)"
+        }
+        try {
+            if ($build) {
+                & "$PSScriptRoot\Show-Progress.ps1" -RunId $RunId -Events $Events -Process $process
+                return
+            }
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw 'Administrator recovery failed. See the most recent log in WindowsISOupdater\logs.' }
+        } finally { $process.Dispose() }
+    }
+}
+
 $mutex = [Threading.Mutex]::new($false, 'Local\WinIsoDriverFix')
 $locked = $false
 try {
@@ -79,9 +122,10 @@ try {
     $null = [IO.Directory]::CreateDirectory($RunLogPath)
     if ($Events) { $Events.Enqueue(@{Kind='Folder';Path=$RunLogPath}) }
     Write-Status "Run $runId. Log folder $RunLogPath"
-    if ($Prepare -or $Cleanup -or $PSCmdlet.ParameterSetName -eq 'Build') {
+    if ($Prepare -or $Cleanup -or $RecoverOnly -or $PSCmdlet.ParameterSetName -eq 'Build') {
         Invoke-Step 'Recover interrupted WIM mounts and working files' { Invoke-Recovery } -End $(if ($Prepare) { 10 } else { 0 })
     }
+    if ($RecoverOnly) { return }
     if ($Cleanup) {
         if ([IO.Directory]::Exists($downloads) -and [IO.Directory]::GetFileSystemEntries($downloads).Count) {
             Invoke-Step 'Check downloaded drivers before compression' {
@@ -104,7 +148,7 @@ try {
         return
     }
     $drivers = @(Invoke-Step 'Load driver packages' { Get-ApprovedDrivers } -End $(if ($Prepare) { 95 } else { 1 }))
-    $excluded = @(Get-ExcludedDrivers)
+    $excluded = @(Get-ExcludedDrivers -Sid $RequestingSid)
     $catalog = @(Get-DriverCatalog -Drivers $drivers)
     Write-DriverList -Catalog $catalog -Path "$driverFolder\IncludedDrivers.txt" -SetupOnly
     if ($Prepare) {
@@ -162,14 +206,10 @@ try {
     } else {
         Write-Status "Setup only. Preserving $([IO.Path]::GetFileName($installSource)) as supplied."
     }
-    $included = foreach ($item in $plan) {
+    foreach ($item in $plan) {
         $count = @($item.Drivers.Hash | Sort-Object -Unique).Count
-        Write-Status "$($item.Image) index $($item.Index) $($item.Name), build $($item.Build), $($item.Drivers.Count) packages ($count distinct INFs)."
-        "$($item.Image).wim index $($item.Index) - $($item.Name)"
-        (Get-DriverCatalog -Drivers $item.Drivers).Label
-        ''
+        Write-Status "$($item.Image) index $($item.Index) $($item.Name), build $($item.Build), $($item.Drivers.Count) planned packages ($count distinct INFs)."
     }
-    [IO.File]::WriteAllLines("$RunLogPath\IncludedDrivers.txt",[string[]]$included,[Text.Encoding]::UTF8)
     $embeddedAnswer = [IO.File]::Exists((Join-Path $media 'autounattend.xml'))
     if (-not $AnswerFile -and -not $embeddedAnswer -and $source.DirectoryName -eq $isoFolder) {
         $localAnswer = Join-Path $isoFolder 'autounattend.xml'
@@ -188,6 +228,7 @@ try {
         Write-Status 'No external answer file selected.'
     }
     if ($ReviewOnly) {
+        $null = Write-ImageDriverReport -Plan $plan
         Write-Status "Review passed. Source SHA-256 $sourceHash"
         return
     }

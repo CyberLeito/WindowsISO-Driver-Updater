@@ -28,7 +28,14 @@ exit /b 1
 
 :installed
 if /i "%~1"=="-Console" goto console
+if "%~1"=="" goto gui
 start "" "%engine%" -NoProfile -STA -WindowStyle Hidden -File "%updater%" %*
+exit /b %errorlevel%
+
+:gui
+rem The desktop session owns the window. Only WIM servicing requests elevation.
+set "UPDATER_ENTRY=%updater%"
+start "" "%engine%" -NoProfile -STA -WindowStyle Hidden -Command "try { & $env:UPDATER_ENTRY } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Windows ISO updater', 'OK', 'Error'); exit 1 }"
 exit /b %errorlevel%
 
 :console
