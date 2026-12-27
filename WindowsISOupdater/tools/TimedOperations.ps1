@@ -228,7 +228,7 @@ function Open-IsoVolume {
         if ($volumes.Count -eq 1) {
             $directory = "$($volumes[0].DriveLetter):\"
             if ([IO.Directory]::Exists($directory)) {
-                return [pscustomobject]@{Root=$directory;Label=$volumes[0].FileSystemLabel}
+                return [pscustomobject]@{Root=$directory}
             }
         }
     }

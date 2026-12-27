@@ -70,7 +70,7 @@ $bootFiles = 'bootmgr','bootmgr.efi','boot\bcd','boot\boot.sdi','boot\bootfix.bi
 $orderPath = Join-Path $stage 'BootOrder.txt'
 $bootFiles | Where-Object { [IO.File]::Exists((Join-Path $MediaPath $_)) } | Set-Content -LiteralPath $orderPath -Encoding ASCII
 $options = @('-m','-h','-u2','-udfver102',"-yo$orderPath","-bootdata:2#p0,e,bboot\etfsboot.com#pEF,e,b$uefi")
-if ($sourceVolume.Label) { $options += "-l$($sourceVolume.Label)" }
+$options += "-l$volumeLabel"
 Push-Location -LiteralPath $MediaPath
 try {
     Invoke-Step 'Build the BIOS and UEFI ISO' {
@@ -85,6 +85,7 @@ $buildResult = Invoke-Step 'Save the finished ISO' {
     [pscustomobject]@{
         Source = $IsoPath
         Output = $outputIso
+        VolumeLabel = $volumeLabel
         BootIndexes = $bootImages.Index
         WindowsDrivers = $false
         AddedDrivers = $addedCount

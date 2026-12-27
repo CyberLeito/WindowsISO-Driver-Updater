@@ -1,4 +1,4 @@
-# Windows 11 ISO driver updater
+# Windows ISO driver updater
 
 To install, run the standalone launcher from the folder where you want the project. It downloads the GitHub archive, creates the WindowsISO-Driver-Updater folder and opens the app. Use the launcher in that folder for later runs.
 
@@ -8,12 +8,14 @@ The updater adds storage drivers to Windows Setup (WinPE) so technicians can see
 
 ## Update an image
 
-1. Put a new Windows 11 x64 ISO directly in `ISO`. If you have an answer file, place it beside the ISO as `ISO\autounattend.xml` before starting. Use standard Windows installation media with `sources\boot.wim` and either `sources\install.wim` or `sources\install.esd`.
+1. Put a Windows 10 or 11 x64 ISO directly in `ISO`. If you have an answer file, place it beside the ISO as `ISO\autounattend.xml` before starting. Use standard Windows installation media with `sources\boot.wim` and either `sources\install.wim` or `sources\install.esd`.
 2. Double-click [Add-Drivers-to-Windows-ISO.cmd](Add-Drivers-to-Windows-ISO.cmd). The updater opens under your Windows account and automatically selects a single ISO. Use **Select ISO** to pick a different source or choose from several files.
 3. Use **Choose drivers** to edit the selection. Click **Start** and approve the Windows administrator prompt if shown. The top bar shows overall progress and the bottom bar tracks the current operation.
 4. After completion, click **Open Folder** to open `Output` in File Explorer with the new ISO selected. A source named `Windows.iso` produces `Windows_DriversAdded_iXploiD_.iso`. A repeat build uses `Windows (2)_DriversAdded_iXploiD_.iso` to preserve the earlier copy.
 
 Copy the entire project folder to a local NTFS drive on a Windows 11 x64 PC. The updater uses the included DISM 10.0.26100.9457, its recovery module and Oscdimg 2.56. Windows supplies PowerShell 5.1, Windows Forms, Robocopy, ISO mounting and the WIM mounting drivers. The updater requires administrator access for imaging and recovery.
+
+The updater reads the installation image to set the mounted volume label. File Explorer shows `Windows 11 Drivers added iXploiD` or `Windows 10 Drivers added iXploiD`. For mixed or unidentified editions, the label is `Windows Drivers added _iXploiD_`. The versioned labels use all 32 characters available in Windows.
 
 For a 9 GB ISO, allow at least 22 GiB of free workspace. The script checks space before copying the media.
 
@@ -102,5 +104,5 @@ The updater loads the bundled driver plan and any imported packages and filters 
 
 Use `-ReviewOnly` to calculate the source ISO SHA-256 and review the boot catalog. Use `-VerifyDrivers` to check the bundled and imported driver files.
 
-The repository was validated on Windows 11 x64 boot build 26100 and Pro build 26300. The updater checks image architecture, edition, the bundled DISM version and required dependencies for each new source. Windows 10, ARM64, split SWM media and ISOs without the standard BIOS/UEFI boot images are outside this workflow. Test new media on the intended hardware before relying on its storage support.
+The repository was validated on Windows 11 x64 boot build 26100 and Pro build 26300. The updater checks image architecture, edition, the bundled DISM version and required dependencies for each new source. Windows 10 x64 media uses the same checks. ARM64, split SWM media and ISOs without the standard BIOS/UEFI boot images are outside this workflow. Test new media on the intended hardware before relying on its storage support.
 

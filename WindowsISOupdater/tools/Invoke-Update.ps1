@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Adds approved storage drivers to Windows 11 x64 Setup in boot.wim.
+    Adds approved storage drivers to Windows 10 or 11 x64 Setup in boot.wim.
 .DESCRIPTION
     Place new sources in iso. The source ISO stays read-only.
     ReviewOnly checks input media and VerifyDrivers checks the local pack.
@@ -183,7 +183,9 @@ try {
     }
     $installSource = $installFiles[0]
     $bootImages = @(Invoke-Step 'Inspect boot image indexes' { Get-WimMetadata $bootSource } -End $(if ($ReviewOnly) { 87 } else { 5 }))
-    $installImages = @(Invoke-Step 'Inspect Windows editions' { Get-WimMetadata $installSource } -End $(if ($ReviewOnly) { 90 } else { 6 }))
+    $installImages = @(Invoke-Step 'Inspect Windows editions' { Get-WimMetadata $installSource -Installation } -End $(if ($ReviewOnly) { 90 } else { 6 }))
+    $volumeLabel = Get-IsoVolumeLabel -Images $installImages
+    Write-Status "Output ISO volume label $volumeLabel"
     if ($ReviewOnly) {
         $sourceCatalog = @(Invoke-Step 'Verify source BIOS and UEFI boot catalog' {
             & "$Root\tools\Test-IsoBootCatalog.ps1" -IsoPath $IsoPath -ReferenceDirectory $media

@@ -22,7 +22,7 @@ function Assert-CompatibleDism {
 }
 
 function Get-WimMetadata {
-    param([string]$Path)
+    param([string]$Path,[switch]$Installation)
     # Read the WIM XML resource directly, including ESD images, without mounting a WIM.
     $stream = [IO.File]::OpenRead($Path)
     $reader = [IO.BinaryReader]::new($stream)
@@ -50,19 +50,42 @@ function Get-WimMetadata {
     if (-not $images.Count) { throw "No image indexes found in $Path." }
     foreach ($image in $images) {
         $windows = $image.WINDOWS
-        $version = $windows.VERSION
-        if ($windows.ARCH -ne '9' -or $version.MAJOR -ne '10' -or [int]$version.BUILD -lt 22000) {
-            throw "Expected Windows 11 x64 media. Unsupported image $($image.INDEX) in $Path."
+        $version = $windows.SelectSingleNode('VERSION')
+        $buildNode = $windows.SelectSingleNode('VERSION/BUILD')
+        $build = if ($buildNode) { [int]$buildNode.InnerText } else { 0 }
+        if ($windows.ARCH -ne '9' -or ($version -and $version.MAJOR -ne '10') -or
+            ($build -lt 10240 -and -not ($Installation -and $build -eq 0))) {
+            throw "Expected Windows 10 or 11 x64 media. Unsupported image $($image.INDEX) in $Path."
         }
+        $versionText = if ($version -and $build) { "$($version.MAJOR).$($version.MINOR).$build.$($version.SPBUILD)" } else { '' }
+        $edition = $windows.SelectSingleNode('EDITIONID')
+        $name = $image.SelectSingleNode('NAME')
         [pscustomobject]@{
             Index = [int]$image.INDEX
-            Name = [string]$image.NAME
-            Edition = [string]$windows.EDITIONID
+            Name = if ($name) { $name.InnerText } else { '' }
+            Edition = if ($edition) { $edition.InnerText } else { '' }
             Architecture = 'amd64'
-            Build = [int]$version.BUILD
-            Version = "$($version.MAJOR).$($version.MINOR).$($version.BUILD).$($version.SPBUILD)"
+            Build = $build
+            Version = $versionText
         }
     }
+}
+
+function Get-IsoVolumeLabel {
+    param([object[]]$Images)
+    # Use the installed editions. A Windows 11 Setup image can deploy Windows 10.
+    $fallback = 'Windows Drivers added _iXploiD_'
+    $versions = foreach ($image in $Images) {
+        if ($image.Edition -like 'Server*' -or $image.Name -match '\bServer\b') { return $fallback }
+        if ($image.Build -ge 22000) { '11' }
+        elseif ($image.Build -ge 10240 -and $image.Build -le 19045) { '10' }
+        elseif ($image.Name -match '\bWindows\s+(10|11)\b') { $Matches[1] }
+        else { return $fallback }
+    }
+    $versions = @($versions | Sort-Object -Unique)
+    # The versioned label fits the 32-character Windows limit without the underscores.
+    if ($versions.Count -eq 1) { return "Windows $($versions[0]) Drivers added iXploiD" }
+    return $fallback
 }
 
 function Clear-WritableFile {

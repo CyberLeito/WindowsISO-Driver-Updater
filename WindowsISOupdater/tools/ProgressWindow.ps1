@@ -77,8 +77,8 @@ function Show-UpdateWindow {
         'Review' {'Review Windows ISO'}
         'Drivers' {'Verify driver packages'}
         'Cleanup' {'Compress drivers'}
-        'Monitor' {'Windows 11 Setup ISO build'}
-        default {'Update Windows 11 ISO'}
+        'Monitor' {'Windows Setup ISO build'}
+        default {'Update Windows ISO'}
     }
     $heading = New-Label $title 17 $ink $true
     $elapsed = New-Label 'Elapsed  00:00:00' 11 $muted
@@ -178,7 +178,7 @@ function Show-UpdateWindow {
         $count = $state.Selected.Count
         $stepText.Text = "$count of $($available.Count) driver families selected"
         $ok.Enabled = $Options.ContainsKey('IsoPath') -and $count -gt 0
-        $description.Text = if (-not $count) { 'Choose at least one storage driver to start.' } elseif ($ok.Enabled) { "Source ISO   $([IO.Path]::GetFileName($Options.IsoPath))" } else { 'Select a Windows 11 ISO to start.' }
+        $description.Text = if (-not $count) { 'Choose at least one storage driver to start.' } elseif ($ok.Enabled) { "Source ISO   $([IO.Path]::GetFileName($Options.IsoPath))" } else { 'Select a Windows 10 or 11 ISO to start.' }
     }
     $startTask = {
         param([string]$operation,[hashtable]$parameters)
@@ -211,7 +211,7 @@ function Show-UpdateWindow {
     $chooseIso.Add_Click({
         $picker = [Windows.Forms.OpenFileDialog]::new()
         try {
-            $picker.Title = 'Select a Windows 11 x64 ISO'
+            $picker.Title = 'Select a Windows 10 or 11 x64 ISO'
             $picker.Filter = 'Windows ISO (*.iso)|*.iso'
             $picker.InitialDirectory = Join-Path $project 'ISO'
             if ($picker.ShowDialog($form) -eq 'OK') {

@@ -34,7 +34,7 @@ try {
             $choices = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.iso' | Sort-Object Name)
             if ($choices.Count -eq 1) { $IsoPath = $choices[0].FullName }
             elseif ($Console) {
-                if (-not $choices.Count) { throw "Place a Windows 11 x64 ISO in $folder." }
+                if (-not $choices.Count) { throw "Place a Windows 10 or 11 x64 ISO in $folder." }
                 for ($i = 0; $i -lt $choices.Count; $i++) { Write-Host "[$($i+1)] $($choices[$i].Name)" }
                 $choice = 0
                 if (-not [int]::TryParse((Read-Host 'Enter the source ISO number'),[ref]$choice) -or $choice -lt 1 -or $choice -gt $choices.Count) {
@@ -44,7 +44,7 @@ try {
             } elseif ($ReviewOnly) {
                 $picker = [Windows.Forms.OpenFileDialog]::new()
                 try {
-                    $picker.Title = 'Select a Windows 11 x64 ISO'
+                    $picker.Title = 'Select a Windows 10 or 11 x64 ISO'
                     $picker.Filter = 'Windows ISO (*.iso)|*.iso'
                     $picker.InitialDirectory = $folder
                     if ($picker.ShowDialog() -ne 'OK') { return }
