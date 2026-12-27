@@ -4,7 +4,7 @@ To install, run the standalone launcher from the folder where you want the proje
 
 The download contains separate [tools.7z](WindowsISOupdater/tools.7z) and [drivers.7z](WindowsISOupdater/drivers/drivers.7z) archives. The included portable 7-Zip unpacks the tools during setup. The updater manages the driver archive separately.
 
-The updater adds storage drivers to Windows Setup (WinPE) so technicians can see disks and SSDs during installation. The bundled pack contains 70 packages with 64 distinct INF files, including Intel RST, VMD and VROC, AMD RAID, Surface NVMe and SD controllers. Use a USB keyboard and mouse when the built-in input devices need model-specific drivers. Install the remaining device drivers after Windows Setup.
+The updater adds storage drivers to Windows Setup (WinPE) so technicians can see disks and SSDs during installation. The bundled pack contains 49 packages with 47 distinct INF files. Windows Setup supplies the standard NVMe and SATA AHCI drivers. Use a USB keyboard and mouse when the built-in input devices need model-specific drivers. Install the remaining device drivers after Windows Setup.
 
 ## Update an image
 
@@ -19,13 +19,19 @@ For a 9 GB ISO, allow at least 22 GiB of free workspace. The script checks space
 
 ## Driver selection and downloads
 
-Place extracted driver folders or archives in `DownloadedDrivers`. The updater checks for Windows x64 storage controllers and their RAID or VMD components. It checks the INF models, catalog signature and referenced files. It skips keyboard, mouse, touch, platform and other non-storage packages.
+The default selection contains two Intel VMD drivers. The HP 20.2.4.1019 package covers the six controller IDs declared by the bundled `iaStorVD.inf` versions. The Dell 21.1.0.1006 package covers the two IDs declared by `iaStorVD21.inf`. For a specific machine, choose the OEM version for its controller and firmware mode.
+
+**Choose drivers** shows the model, driver type and version. Search by model, generation or driver type. Selecting another version for the same controller replaces the previous choice, including a choice hidden by the search. **Use defaults** restores the two Intel VMD packages. **Select none** clears the selection. Click **Save** to store your choices for your Windows account.
+
+For AMD RAID, select the single three-driver set for the target system. The ASUS AM4 choice covers SATA RAID. The ASUS NVMe_CC package is excluded because its generic `PCI\CC_010802` match overlaps the Windows NVMe controller. Intel RST RAID, VROC, SAS and SmartPQI packages are optional. Some older Intel RST versions can also match Intel NVMe devices, so select those only for the intended hardware.
+
+Place extracted driver folders or archives in `DownloadedDrivers`. The updater checks for Windows x64 storage controllers and their RAID or VMD components. It checks the INF models, catalog signature and referenced files. It skips generic NVMe and AHCI matches, class-wide storage filters, card readers, input devices and platform packages.
 
 Portable 7-Zip reads EXE, ZIP, CAB, 7z, RAR, MSI and other supported archive formats. The updater skips packages it cannot extract and never runs the installers. It reports new driver families in a message and records detections and skips in the activity log and Timing.log. The original downloads remain in place.
 
-**Choose drivers** shows counts by family, such as **2 RST drivers for Intel 8th/9th Gen**. Counts use distinct INF files. Use the search box to find a model, generation or driver type. **Select all** and **Select none** apply to the visible results. All families start selected. Click **Save** to store exclusions for your Windows account. Newly detected drivers join their family.
+Newly detected drivers appear as optional choices. Select them explicitly before starting a build. Downloaded AMD RAID sets must contain all three components of the same version.
 
-[IncludedDrivers.txt](WindowsISOupdater/drivers/IncludedDrivers.txt) lists the available WinPE families. Each build log folder contains its own IncludedDrivers.txt with the drivers added to each image index. After servicing, the updater writes this per-index summary to **Drivers Added by iXploiD.txt** in the ISO root.
+[IncludedDrivers.txt](WindowsISOupdater/drivers/IncludedDrivers.txt) lists the default and optional WinPE packages. Each build log folder contains its own IncludedDrivers.txt with the drivers added to each image index. After servicing, the updater writes this per-index summary to **Drivers Added by iXploiD.txt** in the ISO root.
 The updater expands [drivers.7z](WindowsISOupdater/drivers/drivers.7z) once and reuses the unpacked files on later launches. **Compress Drivers** imports any new downloads, updates the archive if needed and removes the unpacked copy. It uses 7-Zip Ultra with the dictionary and thread count chosen for available RAM and CPU capacity. New archives are tested before replacing the previous archive. You can use the driver picker or compress the pack with an empty ISO folder.
 
 ## Edition and answer file

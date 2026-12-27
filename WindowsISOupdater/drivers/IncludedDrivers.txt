@@ -1,23 +1,31 @@
-1 NVMe storage driver for Surface Book 2 (eligible 8th Gen CPU)
-1 NVMe storage driver for Surface Pro 6
-4 RAID drivers for AMD AM4
-6 RAID drivers for AMD AM5 / Threadripper
-3 RAID drivers for AMD Ryzen / Threadripper
-3 RAID drivers for EliteDesk 8 SFF G2a ProDesk 4 SFF G2a
-3 RAID drivers for HP EliteDesk 8 Mini G1a
-3 RAID drivers for HP EliteDesk 805 G8/Elite Mini 805 G8
-3 RAID drivers for HP Z 6 G5 A Workstation
-1 RST / VMD driver for Dell PCs
-5 RST drivers for Dell PCs
-8 RST drivers for HP PCs
-2 RST drivers for Intel
-1 RST driver for Intel 11th Gen
-2 RST drivers for Intel 11th-13th Gen
-1 RST driver for Intel 12th-15th Gen
-2 RST drivers for Intel 8th/9th Gen
-1 RST driver for Intel Core Ultra
-1 SD / MMC card reader driver for HP PCs
-1 SD card controller driver for Surface Laptop 2
-1 SmartPQI RAID driver for HP PCs
-4 VROC / RAID drivers for Dell PCs
-9 VROC / RAID drivers for HP PCs
+[Default] 1 Intel RST / VMD 11th-15th Gen driver for HP business PCs (20.2.4.1019)
+[Default] 1 Intel RST / VMD Core Ultra driver for Dell Pro Precision 5 16 PW516261 (Core Ultra Series 3) (21.1.0.1006)
+[Optional] 3 AMD AM4 SATA RAID drivers for ASUS TUF GAMING B550-PLUS (9.3.0.00296)
+[Optional] 3 AMD RAID drivers for AM5 Ryzen 7000/8000/9000, Ryzen AI; Threadripper 7000/9000/PRO (9.3.3.00291)
+[Optional] 3 AMD RAID drivers for AMD AM5 X670E/WRX90/TRX50 previous platform support (9.3.3.00245)
+[Optional] 3 AMD RAID drivers for EliteDesk 8 SFF G2a ProDesk 4 SFF G2a (9.3.3.00245)
+[Optional] 3 AMD RAID drivers for HP EliteDesk 8 Mini G1a (9.3.3.00329)
+[Optional] 3 AMD RAID drivers for HP EliteDesk 805 G8/Elite Mini 805 G8 (9.3.2.00385)
+[Optional] 3 AMD RAID drivers for HP Z 6 G5 A Workstation (9.3.3.00187)
+[Optional] 3 AMD RAID drivers for Ryzen 5000/7000, Threadripper PRO/3000, AM5/WRX80/WRX90/TRX50 (9.3.2.00255)
+[Optional] 1 Intel RST RAID / NVMe driver for Alienware Inspiron Vostro and other listed systems (18.37.6.1010)
+[Optional] 1 Intel RST RAID / NVMe driver for Dell supported business and consumer PCs (18.37.1.1003)
+[Optional] 1 Intel RST RAID / NVMe driver for HP business PCs (17.9.0.1007)
+[Optional] 1 Intel RST RAID / NVMe driver for HP business PCs (18.36.2.1023)
+[Optional] 1 Intel RST RAID / NVMe driver for HP RST 8th/9th Gen and supported HP notebooks (17.11.0.1000)
+[Optional] 1 Intel SAS driver for HP business PCs (4.5.0.1234)
+[Optional] 1 Intel RST / VMD 11th Gen driver for Alienware Inspiron Vostro and other listed systems (18.7.6.1010)
+[Optional] 1 Intel RST / VMD 11th Gen driver for HP EliteBook/ZBook G8 11th Gen (18.7.6.1010)
+[Optional] 1 Intel RST / VMD 11th-13th Gen driver for Dell supported business and consumer PCs (19.5.1.1040)
+[Optional] 1 Intel RST / VMD 11th-13th Gen driver for NUC 14 Pro NUC14RVH Core i3 NUC14RVHC3 (19.5.7.1058)
+[Optional] 1 Intel RST / VMD 11th-13th Gen driver for OptiPlex 5400 AIO and 7400 AIO (19.5.8.1059)
+[Optional] 1 Intel RST / VMD 12th-15th Gen driver for Alienware Dell Pro Inspiron Latitude OptiPlex Precision and other listed models (20.2.6.1025)
+[Optional] 1 Intel RST / VMD 12th-15th Gen driver for HP Z1 G9 / EliteDesk G9 / 12th-14th Gen OEM (20.2.6.1025)
+[Optional] 1 Intel RST / VMD Core Ultra driver for Dell supported business and consumer PCs (21.0.0.1033)
+[Optional] 1 Intel RST / VMD Core Ultra driver for HP business PCs (21.0.0.1030)
+[Optional] 1 Intel VROC / RAID driver for HP business PCs (5.4.0.1462)
+[Optional] 1 Intel VROC / RAID driver for HP business PCs (5.4.9.1004)
+[Optional] 1 Intel VROC / RAID driver for HP business PCs (8.0.0.4028)
+[Optional] 1 Intel VROC / RAID driver for HP business PCs (9.3.0.10034)
+[Optional] 3 Intel VROC / RAID drivers for Dell supported business and consumer PCs (8.0.4.1006)
+[Optional] 1 SmartPQI RAID driver for HP business PCs (63.32.0.64)

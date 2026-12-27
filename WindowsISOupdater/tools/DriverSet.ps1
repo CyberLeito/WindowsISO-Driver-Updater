@@ -1,17 +1,32 @@
+. "$PSScriptRoot\InfReader.ps1"
+
 function Test-SetupStorageDriver {
     param([string]$Class,[string]$Name)
     # Intel's Ethernet FCoE miniport also declares SCSIAdapter.
-    if ($Name -eq 'ifm63x64.inf' -or $Name -match 'FCoE') { return $false }
-    if ($Class -in 'SCSIAdapter','HDC','Storage','SDHost','DiskDrive','StorageVolume') { return $true }
-    # AMD RAID and Intel VMD include components registered under System.
-    return ($Class -eq 'System' -and $Name -in 'rcbottom.inf','rcraid.inf','rccfg.inf','iaNullVMD.inf')
+    if ($Name -in 'ifm63x64.inf','bhtpcrdr.inf','SurfaceNVMExpressController.inf','iaNullVMD.inf','iaStorE.inf' -or
+        $Name -match 'FCoE|^iaAHCI') { return $false }
+    if ($Class -in 'SCSIAdapter','Storage') { return $true }
+    # AMD RAID includes a configuration device registered under System.
+    return ($Class -eq 'System' -and $Name -in 'rcbottom.inf','rcraid.inf','rccfg.inf')
+}
+
+function Get-StorageConflict {
+    param([string]$Path)
+    $raw = (Get-Content -LiteralPath $Path -Raw) -replace '\\\s*\r?\n',''
+    $lines = @(Get-InfLines $raw)
+    if ($lines -match 'PCI\\CC_010(?:8(?:02)?|6(?:01)?)(?:\b|")') {
+        return 'Generic NVMe or AHCI match overlaps the built-in Windows controller driver.'
+    }
+    if ($lines -match 'iaStorF(?:\.sys|\b)|\\Control\\Class\\.*(?:UpperFilters|LowerFilters)') {
+        return 'Storage class filter can affect other disks.'
+    }
 }
 
 function Get-ApprovedDrivers {
     param([switch]$VerifyFiles)
     $manifest = Join-Path $driverRoot 'drivers\manifests'
     $planFile = Join-Path $manifest 'Driver-Plan.csv'
-    if ($VerifyFiles -and (Get-Sha256 $planFile) -ne 'C8A531186A6185296296B8F9CF65098993518FD4C097886C3889C907CCBEB9C4') {
+    if ($VerifyFiles -and (Get-Sha256 $planFile) -ne '81CF627F632490963E5F174189AAA4787FD8B168EBB886845803DC340110CE1A') {
         throw 'The driver selection differs from the reviewed plan. Restore Driver-Plan.csv before servicing.'
     }
     $drivers = @(Import-Csv -LiteralPath $planFile)
@@ -26,12 +41,11 @@ function Get-ApprovedDrivers {
     }
     $models = @{}
     foreach ($row in Import-Csv -LiteralPath "$PSScriptRoot\DriverModels.csv") { $models[$row.Id] = $row.Model }
-    foreach ($driver in $drivers) {
+    $blockedGroups = @{}
+    $eligible = foreach ($driver in $drivers) {
         if ($driver.Target -notin 'BootOnly','BootAndInstall') { continue }
-        if (-not (Test-SetupStorageDriver -Class $driver.Class -Name ([IO.Path]::GetFileName($driver.InfPath)))) { continue }
-        $family = Get-DriverFamily -Driver $driver -Model $models[$driver.Id]
-        $driver | Add-Member -NotePropertyName Family -NotePropertyValue $family
-        $driver | Add-Member -NotePropertyName SelectionKey -NotePropertyValue $family.Key
+        $name = [IO.Path]::GetFileName($driver.InfPath)
+        if (-not (Test-SetupStorageDriver -Class $driver.Class -Name $name)) { continue }
         foreach ($field in 'InfPath','CatalogPath') {
             $path = [IO.Path]::GetFullPath((Join-Path $driverRoot $driver.$field))
             if (-not $path.StartsWith("$driverRoot\drivers\",[StringComparison]::OrdinalIgnoreCase)) {
@@ -39,6 +53,21 @@ function Get-ApprovedDrivers {
             }
             $driver.$field = $path
         }
+        if ($driver.Category -eq 'Downloaded' -or $name -eq 'rcbottom.inf' -or $driver.DriverVersion -eq '14.8.2.1044') {
+            $reason = Get-StorageConflict -Path $driver.InfPath
+            if ($reason) {
+                Write-Status "Skipped $name. $reason"
+                if ($driver.AMDGroup) { $blockedGroups[$driver.AMDGroup] = $true }
+                continue
+            }
+        }
+        $driver
+    }
+    foreach ($driver in $eligible) {
+        if ($blockedGroups.ContainsKey($driver.AMDGroup)) { continue }
+        $family = Get-DriverFamily -Driver $driver -Model $models[$driver.Id]
+        $driver | Add-Member -NotePropertyName Family -NotePropertyValue $family
+        $driver | Add-Member -NotePropertyName SelectionKey -NotePropertyValue $family.Key
         $driver
     }
 }
@@ -46,7 +75,7 @@ function Get-ApprovedDrivers {
 function Assert-DriverFiles {
     param([object[]]$Drivers,[string]$Manifest,[switch]$Bundled)
     $filesFile = Join-Path $manifest 'Driver-Files.csv'
-    if ($Bundled -and (Get-Sha256 $filesFile) -ne '7F62917BB7ED6D9001309EB42CA23CF9FA79372DF33B65DC5AF0651B94B4D827') {
+    if ($Bundled -and (Get-Sha256 $filesFile) -ne 'E2B68FD1F774E7F4A1F54F021272E83B3D6B4B99B1FC085FA9ECA12B4D7193CF') {
         throw 'The driver file manifest differs from the reviewed set. Restore Driver-Files.csv.'
     }
     $entries = @(Import-Csv -LiteralPath $filesFile)
@@ -91,14 +120,16 @@ function Get-ImageDrivers {
         }
     }
     $raidGroups = @($selected | Where-Object AMDGroup | Group-Object AMDGroup)
+    if ($raidGroups.Count -gt 1) { throw 'Choose a single AMD RAID set for the target platform.' }
     foreach ($group in $raidGroups) {
         $names = @($group.Group | ForEach-Object { [IO.Path]::GetFileName($_.InfPath) })
-        if ('rcbottom.inf' -notin $names -or 'rcraid.inf' -notin $names -or 'rccfg.inf' -notin $names) {
+        if ($names.Count -ne 3 -or 'rcbottom.inf' -notin $names -or 'rcraid.inf' -notin $names -or 'rccfg.inf' -notin $names -or
+            @($group.Group.DriverVersion | Sort-Object -Unique).Count -ne 1) {
             throw "Incomplete AMD RAID family: $($group.Name)"
         }
     }
     if (-not $selected) { throw "No approved storage drivers matched boot.wim build $Build." }
-    # Keep all RAID families in order across three component passes.
+    # Load the selected RAID set in dependency order.
     foreach ($name in 'rcbottom.inf','rcraid.inf','rccfg.inf') {
         foreach ($group in $raidGroups) {
             $group.Group | Where-Object { [IO.Path]::GetFileName($_.InfPath) -eq $name }

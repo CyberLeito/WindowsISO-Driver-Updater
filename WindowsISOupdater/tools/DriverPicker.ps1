@@ -1,5 +1,5 @@
 function Show-DriverPicker {
-    param([Windows.Forms.Form]$Owner,[object[]]$Items,[string[]]$Excluded)
+    param([Windows.Forms.Form]$Owner,[object[]]$Items,[string[]]$Selected)
     $dialog = [Windows.Forms.Form]::new()
     $dialog.Text = 'Choose drivers'
     $dialog.Icon = $Owner.Icon
@@ -21,7 +21,7 @@ function Show-DriverPicker {
     }
     $dialog.Controls.Add($layout)
     $hint = [Windows.Forms.Label]::new()
-    $hint.Text = 'Search by model, generation or driver type'
+    $hint.Text = 'Choose one version per controller. Select AMD RAID only for the matching platform.'
     $hint.Dock = 'Fill'
     $layout.Controls.Add($hint,0,0)
     $search = [Windows.Forms.TextBox]::new()
@@ -39,7 +39,7 @@ function Show-DriverPicker {
     $buttons.FlowDirection = 'RightToLeft'
     $buttons.WrapContents = $false
     $layout.Controls.Add($buttons,0,3)
-    foreach ($label in 'Save','Cancel','Select none','Select all') {
+    foreach ($label in 'Save','Cancel','Select none','Use defaults') {
         $button = [Windows.Forms.Button]::new()
         $button.Text = $label
         $button.Size = [Drawing.Size]::new(112,34)
@@ -49,15 +49,25 @@ function Show-DriverPicker {
     $save = $buttons.Controls[0]
     $cancel = $buttons.Controls[1]
     $none = $buttons.Controls[2]
-    $all = $buttons.Controls[3]
+    $defaults = $buttons.Controls[3]
     $cancel.DialogResult = 'Cancel'
     $dialog.CancelButton = $cancel
     $dialog.AcceptButton = $save
     $chosen = @{}
-    foreach ($item in $Items) { $chosen[$item.Key] = $item.Key -notin $Excluded }
+    foreach ($item in $Items) { $chosen[$item.Key] = $item.Key -in $Selected }
     $list.Add_ItemCheck({
         param($sender,$eventArgs)
-        $chosen[$list.Items[$eventArgs.Index].Key] = $eventArgs.NewValue -eq 'Checked'
+        $current = $list.Items[$eventArgs.Index]
+        $chosen[$current.Key] = $eventArgs.NewValue -eq 'Checked'
+        if ($chosen[$current.Key]) {
+            # Clear the previous selection even when the search hides it.
+            foreach ($other in $Items) {
+                if ($other.Key -eq $current.Key -or $other.Slot -ne $current.Slot -or -not $chosen[$other.Key]) { continue }
+                $chosen[$other.Key] = $false
+                $index = $list.Items.IndexOf($other)
+                if ($index -ge 0) { $list.SetItemChecked($index,$false) }
+            }
+        }
     })
     $refresh = {
         $list.BeginUpdate()
@@ -72,8 +82,14 @@ function Show-DriverPicker {
         } finally { $list.EndUpdate() }
     }
     $search.Add_TextChanged({ & $refresh })
-    $all.Add_Click({ for ($i=0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i,$true) } })
-    $none.Add_Click({ for ($i=0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i,$false) } })
+    $defaults.Add_Click({
+        foreach ($item in $Items) { $chosen[$item.Key] = $item.Default }
+        & $refresh
+    })
+    $none.Add_Click({
+        foreach ($item in $Items) { $chosen[$item.Key] = $false }
+        & $refresh
+    })
     $save.Add_Click({
         $selected = @($Items | Where-Object { $chosen[$_.Key] })
         if (-not $selected.Count) {
@@ -82,8 +98,7 @@ function Show-DriverPicker {
             return
         }
         try {
-            $disabled = @($Items | Where-Object { -not $chosen[$_.Key] } | ForEach-Object Key)
-            Save-ExcludedDrivers -Excluded $disabled
+            Save-SelectedDriverKeys -Selected $selected.Key
             $dialog.DialogResult = 'OK'
         } catch {
             $hint.Text = $_.Exception.Message

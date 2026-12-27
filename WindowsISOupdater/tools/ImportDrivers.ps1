@@ -1,5 +1,3 @@
-. "$PSScriptRoot\InfReader.ps1"
-
 function Get-DownloadDriver {
     param([IO.FileInfo]$Inf,[string]$Base)
     $sections = Get-InfSections $Inf.FullName
@@ -18,6 +16,8 @@ function Get-DownloadDriver {
         $strings.Values -match 'FCoE|Fibre Channel over Ethernet') {
         throw "Outside the Windows Setup storage scope ($class)."
     }
+    $reason = Get-StorageConflict -Path $Inf.FullName
+    if ($reason) { throw $reason }
     $decorations = foreach ($line in $sections['Manufacturer']) {
         $pair = $line -split '=',2
         if ($pair.Count -ne 2) { continue }
@@ -131,7 +131,7 @@ function Save-DownloadedPackage {
     $families = foreach ($row in $rows) { Get-DriverFamily -Driver $row }
     foreach ($group in $families | Group-Object Key) {
         $label = Format-DriverFamily -Family $group.Group[0] -Count $group.Count
-        $message = "Detected $label in $SourceName. Added to Windows Setup."
+        $message = "Detected $label in $SourceName. Available under Choose drivers."
         Write-Status $message
         Set-StepProgress -Description $message
         if ($Events) { $Events.Enqueue(@{Kind='Detected';Text=$message}) }
@@ -145,27 +145,30 @@ function Import-DriverTree {
         try { Get-DownloadDriver -Inf $inf -Base $Base }
         catch { Write-Status "Skipped $($inf.Name). $($_.Exception.Message)" }
     }
-    $accepted = @{}
+    $accepted = [Collections.Generic.List[object]]::new()
+    $seen = @{}
     foreach ($item in $candidates) {
-        if ($item.AMD) { continue }
-        $accepted[$item.Hash] = $item
+        if ($item.AMD -or $seen.ContainsKey($item.Hash)) { continue }
+        $seen[$item.Hash] = $true
+        $accepted.Add($item)
     }
     foreach ($group in $candidates | Where-Object AMD | Group-Object AMD) {
         $names = @($group.Group.Inf | ForEach-Object { [IO.Path]::GetFileName($_) })
-        if ('rcbottom.inf' -notin $names -or 'rcraid.inf' -notin $names -or 'rccfg.inf' -notin $names) {
+        if ($names.Count -ne 3 -or 'rcbottom.inf' -notin $names -or 'rcraid.inf' -notin $names -or 'rccfg.inf' -notin $names -or
+            @($group.Group.Version | Sort-Object -Unique).Count -ne 1) {
             Write-Status "Skipped incomplete AMD RAID family in $($group.Name)."
             continue
         }
-        foreach ($item in $group.Group) { $accepted[$item.Hash] = $item }
+        foreach ($item in $group.Group) { $accepted.Add($item) }
     }
     if (-not $accepted.Count) {
         Write-Status "Skipped $SourceName. No new eligible Windows Setup drivers."
         return
     }
     if ($ArchiveId) {
-        Save-DownloadedPackage -Packages @($accepted.Values) -Base $Base -Id $ArchiveId -Known $Known -SourceName $SourceName
+        Save-DownloadedPackage -Packages $accepted.ToArray() -Base $Base -Id $ArchiveId -Known $Known -SourceName $SourceName
     } else {
-        foreach ($group in $accepted.Values | Group-Object { if ($_.AMD) { $_.AMD } else { $_.Hash } }) {
+        foreach ($group in $accepted | Group-Object { if ($_.AMD) { $_.AMD } else { $_.Hash } }) {
             $id = ($group.Group.Hash | Sort-Object)[0]
             Save-DownloadedPackage -Packages $group.Group -Base $Base -Id $id -Known $Known -SourceName $SourceName
         }

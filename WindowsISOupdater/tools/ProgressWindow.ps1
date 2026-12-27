@@ -27,7 +27,7 @@ function Show-UpdateWindow {
     }
     $events = [Collections.Concurrent.ConcurrentQueue[object]]::new()
     $engine = [PowerShell]::Create()
-    $state = @{Mode=$Mode; Catalog=@(); Excluded=@(); Detected=[Collections.Generic.List[string]]::new()}
+    $state = @{Mode=$Mode; Catalog=@(); Selected=@(); Detected=[Collections.Generic.List[string]]::new()}
     $clock = [Diagnostics.Stopwatch]::new()
     $form = [Windows.Forms.Form]::new()
     $form.Text = 'Windows ISO updater'
@@ -175,10 +175,10 @@ function Show-UpdateWindow {
     $form.AcceptButton = $ok
     $updateReady = {
         $available = $state.Catalog
-        $count = @($available | Where-Object { $_.Key -notin $state.Excluded }).Count
+        $count = $state.Selected.Count
         $stepText.Text = "$count of $($available.Count) driver families selected"
-        $ok.Enabled = $Options.ContainsKey('IsoPath')
-        $description.Text = if ($ok.Enabled) { "Source ISO   $([IO.Path]::GetFileName($Options.IsoPath))" } else { 'Select a Windows 11 ISO to start.' }
+        $ok.Enabled = $Options.ContainsKey('IsoPath') -and $count -gt 0
+        $description.Text = if (-not $count) { 'Choose at least one storage driver to start.' } elseif ($ok.Enabled) { "Source ISO   $([IO.Path]::GetFileName($Options.IsoPath))" } else { 'Select a Windows 11 ISO to start.' }
     }
     $startTask = {
         param([string]$operation,[hashtable]$parameters)
@@ -221,8 +221,8 @@ function Show-UpdateWindow {
         } finally { $picker.Dispose() }
     })
     $chooseDrivers.Add_Click({
-        Show-DriverPicker -Owner $form -Items $state.Catalog -Excluded $state.Excluded
-        $state.Excluded = @(Get-ExcludedDrivers)
+        Show-DriverPicker -Owner $form -Items $state.Catalog -Selected $state.Selected
+        $state.Selected = @(Get-SelectedDriverKeys -Catalog $state.Catalog)
         & $updateReady
     })
     $compress.Add_Click({ & $startTask 'Cleanup' @{Cleanup=$true} })
@@ -291,7 +291,7 @@ function Show-UpdateWindow {
                 'Detected' { $state.Detected.Add($message.Text) }
                 'Catalog' {
                     $state.Catalog = $message.Items
-                    $state.Excluded = $message.Excluded
+                    $state.Selected = $message.Selected
                 }
                 'Duration' { $elapsed.Tag = $message.Text }
                 'Progress' {
