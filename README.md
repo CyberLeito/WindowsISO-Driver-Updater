@@ -82,6 +82,8 @@ The updater uses DISM's `/Optimize` mount option. It checks readiness immediatel
 
 ## Automatic recovery
 
+Before reporting completion, the updater removes its temporary build and driver-pack directories. It deletes `WindowsISOupdater\work` when empty and preserves any other files in it. The next operation creates the folder as needed.
+
 On launch the updater checks for interrupted builds and private staging directories. It releases recorded ISO mounts and discards its interrupted WIM mounts, including mounts that need remounting before release. Once Windows releases a mount, the updater clears the associated temporary directory. It preserves unrelated mounts, source ISOs and completed output.
 
 If another servicing process is still using the files, let it finish and relaunch the updater. In console mode, use **Ctrl+C** for normal cancellation. The command `.\Add-Drivers-to-Windows-ISO.cmd -Console -CompressDrivers` runs the archive action and automatic recovery. The original `-Cleanup` switch is also available.
@@ -94,9 +96,9 @@ If another servicing process is still using the files, let it finish and relaunc
 | [tools](WindowsISOupdater/tools/) | PowerShell scripts, driver model names, portable 7-Zip, x64 DISM and Oscdimg |
 | `WindowsISOupdater\logs` | Run logs and interrupted build records |
 | `WindowsISOupdater\settings` | Driver exclusions per Windows account |
-| `WindowsISOupdater\work` | Private staging directories for builds and driver updates |
+| `WindowsISOupdater\work` | Temporary staging directories created as needed |
 
-The updater loads the bundled driver plan and any imported packages and filters it by the target build. DISM uses `/CheckIntegrity` for WIM mounts and commits. The normal build skips whole-ISO hashing, file-by-file comparisons, installed driver inventory scans and remounting the finished ISO. It saves the ISO after Oscdimg succeeds and reports the file path in `Build-Result.json`.
+The updater loads the bundled driver plan and any imported packages and filters it by the target build. DISM uses `/CheckIntegrity` for WIM mounts and commits. Oscdimg uses UDF 1.02, the boot order file and both BIOS and UEFI entries. It skips duplicate-file hashing for faster ISO creation. The normal build skips whole-ISO hashing, file-by-file comparisons, installed driver inventory scans and remounting the finished ISO. The updater records the output path and elapsed time in `Build-Result.json` after cleanup.
 
 Use `-ReviewOnly` to calculate the source ISO SHA-256 and review the boot catalog. Use `-VerifyDrivers` to check the bundled and imported driver files.
 

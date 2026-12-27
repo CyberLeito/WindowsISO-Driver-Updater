@@ -82,5 +82,26 @@ function Remove-PrivateStage {
         ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Refusing to remove an unexpected staging path: $resolved"
     }
+    if (Get-ChildItem -LiteralPath $resolved -Recurse -Force -Attributes ReparsePoint -ErrorAction Stop) {
+        throw "Unexpected link inside the staging directory $resolved."
+    }
     Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
+    if ([IO.Directory]::Exists($resolved)) { throw "The staging directory remains at $resolved." }
+}
+
+function Remove-EmptyWorkFolder {
+    param([string]$Path)
+    if (-not [IO.Directory]::Exists($Path)) { return }
+    $folder = Get-Item -LiteralPath $Path -Force
+    if ($folder.FullName -ne (Join-Path $Root 'work') -or $folder.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Unexpected working directory $Path."
+    }
+    if ([IO.Directory]::GetFileSystemEntries($folder.FullName).Count) { return }
+    # Non-recursive deletion also protects files created after the empty check.
+    try {
+        [IO.Directory]::Delete($folder.FullName,$false)
+        Write-Status 'Removed the empty work folder.'
+    } catch [IO.IOException] {
+        Write-Status "The work folder could not be removed. $($_.Exception.Message)"
+    }
 }

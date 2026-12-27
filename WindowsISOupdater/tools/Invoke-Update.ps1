@@ -59,6 +59,7 @@ $OwnedIso = $null
 $IsoDevice = $null
 $WimPending = $false
 $stageCreated = $false
+$buildResult = $null
 $toolStillRunning = $false
 $RecoveryFile = Join-Path $RunLogPath 'Recovery.json'
 
@@ -232,41 +233,53 @@ try {
     if ($locked -and [IO.Directory]::Exists($RunLogPath)) { Write-Status "ERROR $($_.Exception.Message)" }
     throw
 } finally {
-    if ($toolStillRunning) {
-        Write-Status 'A native tool is still running. Restart the updater once it finishes.'
-    }
-    if ($locked -and -not $toolStillRunning -and [IO.Directory]::Exists($packStage)) {
-        Remove-PrivateStage -Stage $packStage -StageParent $stageParent
-    }
-    if ($WimPending -and -not $toolStillRunning) {
-        try {
-            $null = Invoke-Dism -Arguments @('/Unmount-Image',"/MountDir:$MountPath",'/Discard')
-            Wait-WimRelease
-            $WimPending = $false
-        } catch { Write-Status "Unable to confirm WIM release. Retained $stage for recovery at the next launch." }
-    }
-    if ($OwnedIso -and -not $toolStillRunning) {
-        try { Invoke-Step 'Release ISO mount' { Close-IsoVolume } -End $(if ($ReviewOnly) { 99 } else { $overall }) }
-        catch { Write-Status "The ISO may still be mounted: $OwnedIso" }
-    }
-    if ($stageCreated -and -not $WimPending -and -not $OwnedIso -and -not $toolStillRunning) {
-        try {
-            Invoke-Step 'Remove the private working copy' { Remove-PrivateStage -Stage $stage -StageParent $stageParent } -End 99
-            $stageCreated = $false
-        } catch { Write-Status "The working directory remains at $stage for recovery at the next launch." }
-    }
-    if ($locked) {
-        try {
-            if (-not $OwnedIso -and -not $stageCreated -and [IO.File]::Exists($RecoveryFile)) {
-                [IO.File]::Delete($RecoveryFile)
+    try {
+        if ($locked) {
+            if ($toolStillRunning) {
+                Write-Status 'A native tool is still running. Restart the updater once it finishes.'
             }
-            if ([IO.Directory]::Exists($RunLogPath)) { Write-Status "Total elapsed time $($RunClock.Elapsed.ToString('hh\:mm\:ss\.fff'))" }
+            if ($WimPending -and -not $toolStillRunning) {
+                try {
+                    $null = Invoke-Dism -Arguments @('/Unmount-Image',"/MountDir:$MountPath",'/Discard')
+                    Wait-WimRelease
+                    $WimPending = $false
+                } catch { Write-Status "Unable to confirm WIM release. Retained $stage for recovery at the next launch." }
+            }
+            if ($OwnedIso -and -not $toolStillRunning) {
+                try { Invoke-Step 'Release ISO mount' { Close-IsoVolume } -End $(if ($ReviewOnly) { 99 } else { $overall }) }
+                catch { Write-Status "The ISO may still be mounted: $OwnedIso" }
+            }
+            if (-not $toolStillRunning -and [IO.Directory]::Exists($stageParent)) {
+                Invoke-Step 'Clean up temporary files' {
+                    if ([IO.Directory]::Exists($packStage)) {
+                        Remove-PrivateStage -Stage $packStage -StageParent $stageParent
+                    }
+                    if ($stageCreated -and -not $WimPending -and -not $OwnedIso) {
+                        Remove-PrivateStage -Stage $stage -StageParent $stageParent
+                        $script:stageCreated = $false
+                    }
+                    Remove-EmptyWorkFolder -Path $stageParent
+                } -End 99
+            }
             if ($OwnedIso -or $stageCreated -or $toolStillRunning) {
                 throw 'Recovery is incomplete. Restart the updater once the servicing tools finish.'
             }
-        } finally {
-            $mutex.ReleaseMutex()
+            if ([IO.File]::Exists($RecoveryFile)) { [IO.File]::Delete($RecoveryFile) }
+            if ($buildResult) {
+                $buildResult.Elapsed = $RunClock.Elapsed.ToString()
+                $buildResult | ConvertTo-Json | Set-Content -LiteralPath "$RunLogPath\Build-Result.json" -Encoding UTF8
+                if ($Events) { $Events.Enqueue(@{Kind='Output';Path=$buildResult.Output;Skipped=$buildResult.SkippedDrivers}) }
+            }
         }
+    } catch {
+        if ($locked -and [IO.Directory]::Exists($RunLogPath)) { Write-Status "ERROR $($_.Exception.Message)" }
+        throw
+    } finally {
+        if ($locked) {
+            try {
+                if ([IO.Directory]::Exists($RunLogPath)) { Write-Status "Total elapsed time $($RunClock.Elapsed.ToString('hh\:mm\:ss\.fff'))" }
+            } finally { $mutex.ReleaseMutex() }
+        }
+        $mutex.Dispose()
     }
-    $mutex.Dispose()
 }

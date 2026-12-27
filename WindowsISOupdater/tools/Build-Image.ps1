@@ -69,7 +69,7 @@ $pendingIso = Join-Path $stage 'pending.iso'
 $bootFiles = 'bootmgr','bootmgr.efi','boot\bcd','boot\boot.sdi','boot\bootfix.bin','boot\bootsect.exe','boot\etfsboot.com','efi\boot\bootx64.efi','efi\microsoft\boot\bcd',$uefi,'sources\boot.wim'
 $orderPath = Join-Path $stage 'BootOrder.txt'
 $bootFiles | Where-Object { [IO.File]::Exists((Join-Path $MediaPath $_)) } | Set-Content -LiteralPath $orderPath -Encoding ASCII
-$options = @('-m','-o','-h','-u2','-udfver102',"-yo$orderPath","-bootdata:2#p0,e,bboot\etfsboot.com#pEF,e,b$uefi")
+$options = @('-m','-h','-u2','-udfver102',"-yo$orderPath","-bootdata:2#p0,e,bboot\etfsboot.com#pEF,e,b$uefi")
 if ($sourceVolume.Label) { $options += "-l$($sourceVolume.Label)" }
 Push-Location -LiteralPath $MediaPath
 try {
@@ -77,7 +77,7 @@ try {
         $null = Invoke-Tool -Executable $OscdimgPath -Arguments ($options + @($MediaPath,$pendingIso))
     } -End 97
 } finally { Pop-Location }
-Invoke-Step 'Save the finished ISO' {
+$buildResult = Invoke-Step 'Save the finished ISO' {
     if (-not [IO.File]::Exists($pendingIso) -or [IO.FileInfo]::new($pendingIso).Length -eq 0) {
         throw 'Oscdimg did not create a usable ISO file.'
     }
@@ -90,8 +90,7 @@ Invoke-Step 'Save the finished ISO' {
         AddedDrivers = $addedCount
         ManualDriverPackages = $availableDrivers.Count
         SkippedDrivers = $skipped.Count
-        Elapsed = $RunClock.Elapsed.ToString()
-    } | ConvertTo-Json | Set-Content -LiteralPath "$RunLogPath\Build-Result.json" -Encoding UTF8
+        Elapsed = $null
+    }
     Write-Status "Created ISO $outputIso"
-    if ($Events) { $Events.Enqueue(@{Kind='Output';Path=$outputIso;Skipped=$skipped.Count}) }
 } -End 98

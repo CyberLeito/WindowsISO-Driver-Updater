@@ -73,7 +73,7 @@ try {
             elseif ($step -like 'Commit and unmount *') { $overall = $mountStart + 0.78*$span }
             elseif ($step -like 'Build the BIOS*') { $overall = 90 }
             elseif ($step -like 'Save the finished ISO*') { $overall = 97 }
-            elseif ($step -like 'Remove the private*') { $overall = 98 }
+            elseif ($step -like 'Clean up temporary files*') { $overall = 98 }
         } elseif ($text -match '(?:\(|processed |verified )(\d+) of (\d+)') {
             $percent = [int][Math]::Floor(100*[int]$Matches[1]/[int]$Matches[2])
         } elseif ($text -match '(\d+)% reported by|Hashing .+ \((\d+)%\)') {
