@@ -107,7 +107,7 @@ function Show-UpdateWindow {
     }
     $layout.Controls.Add($actions,0,4)
     if ($Mode -ne 'Build') { $layout.RowStyles[4].Height = 0 }
-    $actions.Controls.Add((New-Label 'Windows Setup storage drivers (boot.wim)' 10 $muted $true),0,0)
+    $actions.Controls.Add((New-Label 'Setup drivers (boot.wim) and manual Drivers folder' 10 $muted $true),0,0)
     foreach ($caption in 'Select ISO','Choose drivers','Compress Drivers') {
         $button = [Windows.Forms.Button]::new()
         $button.Text = $caption

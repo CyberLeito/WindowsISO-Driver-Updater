@@ -21,7 +21,7 @@ function Show-DriverPicker {
     }
     $dialog.Controls.Add($layout)
     $hint = [Windows.Forms.Label]::new()
-    $hint.Text = 'Choose one version per controller. Select AMD RAID only for the matching platform.'
+    $hint.Text = 'Choose drivers for boot.wim. All packages are available in the ISO Drivers folder.'
     $hint.Dock = 'Fill'
     $layout.Controls.Add($hint,0,0)
     $search = [Windows.Forms.TextBox]::new()

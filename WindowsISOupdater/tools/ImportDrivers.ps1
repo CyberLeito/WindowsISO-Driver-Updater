@@ -1,3 +1,32 @@
+function Get-DriverPayload {
+    param([IO.FileInfo]$Inf,[string]$Base,$Sections,$Strings)
+    $diskDirs = @{}
+    foreach ($section in 'SourceDisksNames','SourceDisksNames.amd64','SourceDisksNames.NTamd64') {
+        foreach ($line in $sections[$section]) {
+            $pair = $line -split '=',2
+            if ($pair.Count -ne 2) { continue }
+            $fields = @(Split-InfValues (Resolve-InfString $pair[1] $strings))
+            if ($fields.Count -gt 3) { $diskDirs[$pair[0].Trim()] = $fields[3].Trim('\') }
+        }
+    }
+    foreach ($section in 'SourceDisksFiles','SourceDisksFiles.amd64','SourceDisksFiles.NTamd64') {
+        foreach ($line in $sections[$section]) {
+            $pair = $line -split '=',2
+            if ($pair.Count -ne 2) { continue }
+            $name = Resolve-InfString $pair[0].Trim() $strings
+            $fields = @(Split-InfValues (Resolve-InfString $pair[1] $strings))
+            $directory = $Inf.DirectoryName
+            if ($fields.Count -and $diskDirs[$fields[0]]) { $directory = Join-Path $directory $diskDirs[$fields[0]] }
+            if ($fields.Count -gt 1 -and $fields[1]) { $directory = Join-Path $directory $fields[1].Trim('\') }
+            $file = [IO.Path]::GetFullPath((Join-Path $directory $name))
+            if (-not $file.StartsWith("$Base\",[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($file)) {
+                throw "Missing or invalid package file $name."
+            }
+            $file
+        }
+    }
+}
+
 function Get-DownloadDriver {
     param([IO.FileInfo]$Inf,[string]$Base)
     $sections = Get-InfSections $Inf.FullName
@@ -12,7 +41,8 @@ function Get-DownloadDriver {
     }
     $driverVersion = $Matches[1]
     $class = $version.Class
-    if (-not (Test-SetupStorageDriver -Class $class -Name $Inf.Name) -or
+    $manualOnly = $class -eq 'SDHost' -and $version.Provider -match 'Intel'
+    if ((-not $manualOnly -and -not (Test-SetupStorageDriver -Class $class -Name $Inf.Name)) -or
         $strings.Values -match 'FCoE|Fibre Channel over Ethernet') {
         throw "Outside the Windows Setup storage scope ($class)."
     }
@@ -38,32 +68,7 @@ function Get-DownloadDriver {
     if (-not [IO.File]::Exists($cat)) { throw "Missing $catName." }
     $signature = Get-AuthenticodeSignature -LiteralPath $cat
     if ($signature.Status -ne 'Valid') { throw "Catalog signature status $($signature.Status)." }
-    $files = @($Inf.FullName,$cat)
-    $diskDirs = @{}
-    foreach ($section in 'SourceDisksNames','SourceDisksNames.amd64','SourceDisksNames.NTamd64') {
-        foreach ($line in $sections[$section]) {
-            $pair = $line -split '=',2
-            if ($pair.Count -ne 2) { continue }
-            $fields = @(Split-InfValues (Resolve-InfString $pair[1] $strings))
-            if ($fields.Count -gt 3) { $diskDirs[$pair[0].Trim()] = $fields[3].Trim('\') }
-        }
-    }
-    foreach ($section in 'SourceDisksFiles','SourceDisksFiles.amd64','SourceDisksFiles.NTamd64') {
-        foreach ($line in $sections[$section]) {
-            $pair = $line -split '=',2
-            if ($pair.Count -ne 2) { continue }
-            $name = Resolve-InfString $pair[0].Trim() $strings
-            $fields = @(Split-InfValues (Resolve-InfString $pair[1] $strings))
-            $directory = $Inf.DirectoryName
-            if ($fields.Count -and $diskDirs[$fields[0]]) { $directory = Join-Path $directory $diskDirs[$fields[0]] }
-            if ($fields.Count -gt 1 -and $fields[1]) { $directory = Join-Path $directory $fields[1].Trim('\') }
-            $file = [IO.Path]::GetFullPath((Join-Path $directory $name))
-            if (-not $file.StartsWith("$Base\",[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($file)) {
-                throw "Missing or invalid package file $name."
-            }
-            $files += $file
-        }
-    }
+    $files = @($Inf.FullName,$cat) + @(Get-DriverPayload -Inf $Inf -Base $Base -Sections $sections -Strings $strings)
     $amd = ''
     if ($Inf.Name -in 'rcbottom.inf','rcraid.inf','rccfg.inf') {
         $amd = $Inf.DirectoryName
@@ -79,7 +84,7 @@ function Get-DownloadDriver {
         Class = $class
         Provider = $version.Provider
         Decorations = ($decorations | Sort-Object -Unique) -join ';'
-        Target = 'BootOnly'
+        Target = if ($manualOnly) { 'ManualOnly' } else { 'BootOnly' }
         AMD = $amd
     }
 }
@@ -131,7 +136,11 @@ function Save-DownloadedPackage {
     $families = foreach ($row in $rows) { Get-DriverFamily -Driver $row }
     foreach ($group in $families | Group-Object Key) {
         $label = Format-DriverFamily -Family $group.Group[0] -Count $group.Count
-        $message = "Detected $label in $SourceName. Available under Choose drivers."
+        $message = if ($group.Group[0].Slot -eq 'Intel eMMC') {
+            "Detected $label in $SourceName. Available in Drivers\Intel Compute Stick for manual loading."
+        } else {
+            "Detected $label in $SourceName. Available under Choose drivers."
+        }
         Write-Status $message
         Set-StepProgress -Description $message
         if ($Events) { $Events.Enqueue(@{Kind='Detected';Text=$message}) }

@@ -19,9 +19,17 @@ For a 9 GB ISO, allow at least 22 GiB of free workspace. The script checks space
 
 ## Driver selection and downloads
 
-The default selection contains two Intel VMD drivers. The HP 20.2.4.1019 package covers the six controller IDs declared by the bundled `iaStorVD.inf` versions. The Dell 21.1.0.1006 package covers the two IDs declared by `iaStorVD21.inf`. For a specific machine, choose the OEM version for its controller and firmware mode.
+The default selection contains two Dell Intel VMD drivers. Dell 20.2.6.1025 covers the common 12th- through 15th-generation controllers in the pack. Dell 21.1.0.1006 covers the two `iaStorVD21.inf` IDs for Core Ultra systems. For a specific machine, choose the OEM version for its controller and firmware mode.
 
-**Choose drivers** shows the model, driver type and version. Search by model, generation or driver type. Selecting another version for the same controller replaces the previous choice, including a choice hidden by the search. **Use defaults** restores the two Intel VMD packages. **Select none** clears the selection. Click **Save** to store your choices for your Windows account.
+**Choose drivers** controls what goes into `boot.wim`. Search by model, generation or driver type. Selecting another version for the same controller replaces the previous choice, including a choice hidden by the search. **Use defaults** restores the two Dell VMD packages. **Select none** clears the selection. Click **Save** to store your choices for your Windows account.
+
+### Load a driver manually
+
+Each new ISO has a `Drivers` folder with all available storage packages, grouped by vendor, controller and version. At the disk selection screen, select **Load driver**, then **Browse**. Open `Drivers` on the Windows installation volume and choose the folder for the controller. Keep the compatible hardware filter enabled. For an older Dell using Intel VMD device `9A0B`, look for the 11th-generation driver under `Drivers\Dell`. [Dell's Windows Setup instructions](https://www.dell.com/support/kbdoc/en-us/000188116/intel-11th-generation-processors-no-drives-can-be-found-during-windows-10-installation)
+
+Ventoy normally mounts the booted ISO as a virtual CD. Look for the drive containing `sources` and `Drivers`. Its letter can change. With a USB made by extracting the ISO, browse the USB drive itself. [Ventoy ISO mounting](https://www.ventoy.net/en/doc_inject_autorun.html)
+
+`Drivers\Intel Compute Stick\Windows eMMC` contains the x64 `sdbus.inf` and `sdstor.inf` packages from the source WinPE image when present. These are Windows' built-in SD host and MMC drivers. Intel's discontinued Compute Sticks have model-specific firmware and Windows support. The folder is a manual fallback for compatible x64 hardware. [Intel Compute Stick models](https://www.intel.com/content/www/us/en/ark/products/series/84815/intel-compute-sticks.html)
 
 For AMD RAID, select the single three-driver set for the target system. The ASUS AM4 choice covers SATA RAID. The ASUS NVMe_CC package is excluded because its generic `PCI\CC_010802` match overlaps the Windows NVMe controller. Intel RST RAID, VROC, SAS and SmartPQI packages are optional. Some older Intel RST versions can also match Intel NVMe devices, so select those only for the intended hardware.
 
@@ -29,7 +37,7 @@ Place extracted driver folders or archives in `DownloadedDrivers`. The updater c
 
 Portable 7-Zip reads EXE, ZIP, CAB, 7z, RAR, MSI and other supported archive formats. The updater skips packages it cannot extract and never runs the installers. It reports new driver families in a message and records detections and skips in the activity log and Timing.log. The original downloads remain in place.
 
-Newly detected drivers appear as optional choices. Select them explicitly before starting a build. Downloaded AMD RAID sets must contain all three components of the same version.
+Newly detected drivers appear in the ISO's `Drivers` folder. Select them explicitly to include them in `boot.wim`. Signed Intel x64 SD host downloads go into `Drivers\Intel Compute Stick` for manual loading only. Downloaded AMD RAID sets must contain all three components of the same version.
 
 [IncludedDrivers.txt](WindowsISOupdater/drivers/IncludedDrivers.txt) lists the default and optional WinPE packages. Each build log folder contains its own IncludedDrivers.txt with the drivers added to each image index. After servicing, the updater writes this per-index summary to **Drivers Added by iXploiD.txt** in the ISO root.
 The updater expands [drivers.7z](WindowsISOupdater/drivers/drivers.7z) once and reuses the unpacked files on later launches. **Compress Drivers** imports any new downloads, updates the archive if needed and removes the unpacked copy. It uses 7-Zip Ultra with the dictionary and thread count chosen for available RAM and CPU capacity. New archives are tested before replacing the previous archive. You can use the driver picker or compress the pack with an empty ISO folder.

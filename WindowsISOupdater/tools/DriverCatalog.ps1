@@ -59,15 +59,18 @@ function Get-DriverFamily {
             '^21\.' { 'Core Ultra' }
         }
         if ($Driver.Id -eq 'OEM-HP-WINPE11-340' -and $version -eq '20.2.4.1019') {
-            # This INF covers all six iaStorVD IDs in the reviewed pack, including 9A0B.
             $generation = '11th-15th Gen'
+        } elseif ($Driver.Id -eq 'OEM-DELL-RST2026' -and $version -eq '20.2.6.1025') {
             $default = $true
-            $legacyKey = 'RST for HP PCs'
+            $legacyKey = 'RST for Intel 12th-15th Gen'
         } elseif ($Driver.Id -eq 'OEM-DELL-RST2110' -and $version -eq '21.1.0.1006') {
             $default = $true
             $legacyKey = 'RST for Intel Core Ultra'
         }
         if ($generation) { $purpose += " $generation" }
+    } elseif ($Driver.Target -eq 'ManualOnly') {
+        $slot = 'Intel eMMC'
+        $purpose = 'Intel eMMC / SD host'
     } elseif ($name -eq 'iaStorAC') {
         $slot = 'Intel RST RAID'
         $purpose = 'Intel RST RAID / NVMe'
@@ -109,6 +112,7 @@ function Get-DriverCatalog {
         $family = $group.Group[0].Family
         $count = @($group.Group.Hash | Sort-Object -Unique).Count
         $label = Format-DriverFamily -Family $family -Count $count
+        $manualOnly = $group.Group[0].Target -eq 'ManualOnly'
         $search = "$label $($group.Group.Provider -join ' ') $($group.Group.InfPath -join ' ')"
         if ($family.Platform -like '*8th/9th Gen*') { $search += ' Intel 8th Gen Intel 9th Gen' }
         if ($family.Purpose -like '*11th-15th Gen*') { $search += ' Intel 11th Gen Intel 12th Gen Intel 13th Gen Intel 14th Gen Intel 15th Gen' }
@@ -116,6 +120,7 @@ function Get-DriverCatalog {
             Key = $group.Name
             Slot = $family.Slot
             Default = $family.Default
+            ManualOnly = $manualOnly
             LegacyKey = $family.LegacyKey
             Label = $label
             Search = $search
@@ -140,7 +145,7 @@ function Write-ImageDriverReport {
 function Write-DriverList {
     param([object[]]$Catalog,[string]$Path)
     $lines = foreach ($item in $Catalog) {
-        $status = if ($item.Default) { 'Default' } else { 'Optional' }
+        $status = if ($item.ManualOnly) { 'Manual only' } elseif ($item.Default) { 'Default' } else { 'Optional' }
         "[$status] $($item.Label)"
     }
     [IO.File]::WriteAllLines($Path,[string[]]$lines,[Text.Encoding]::UTF8)

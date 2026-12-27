@@ -144,17 +144,19 @@ try {
         Write-Status "Verified all $($drivers.Count) approved packages."
         return
     }
-    $drivers = @(Invoke-Step 'Load driver packages' { Get-ApprovedDrivers } -End $(if ($Prepare) { 95 } else { 1 }))
-    $catalog = @(Get-DriverCatalog -Drivers $drivers)
+    $availableDrivers = @(Invoke-Step 'Load driver packages' { Get-ApprovedDrivers } -End $(if ($Prepare) { 95 } else { 1 }))
+    $allFamilies = @(Get-DriverCatalog -Drivers $availableDrivers)
+    $catalog = @($allFamilies | Where-Object { -not $_.ManualOnly })
     $selectedKeys = @(Get-SelectedDriverKeys -Catalog $catalog -Sid $RequestingSid)
-    Write-DriverList -Catalog $catalog -Path "$driverFolder\IncludedDrivers.txt"
+    Write-DriverList -Catalog $allFamilies -Path "$driverFolder\IncludedDrivers.txt"
     if ($Prepare) {
         $Events.Enqueue(@{Kind='Catalog';Items=$catalog;Selected=$selectedKeys})
-        $total = @($drivers.Hash | Sort-Object -Unique).Count
-        Write-Status "Available for Windows Setup. $total distinct storage INFs in $($catalog.Count) families."
+        $total = @($availableDrivers.Hash | Sort-Object -Unique).Count
+        Write-Status "Available for Windows Setup. $total distinct storage INFs in $($allFamilies.Count) families."
+        Write-Status 'Selected drivers go into boot.wim. All available packages go into the ISO Drivers folder.'
         return
     }
-    $drivers = @($drivers | Where-Object { $_.SelectionKey -in $selectedKeys })
+    $drivers = @($availableDrivers | Where-Object { $_.Target -ne 'ManualOnly' -and $_.SelectionKey -in $selectedKeys })
     if (-not $drivers.Count) { throw 'Choose at least one driver before starting.' }
     Write-Status "Selected $($drivers.Count) driver packages for the build."
     foreach ($item in $catalog) {

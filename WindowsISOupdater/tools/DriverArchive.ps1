@@ -20,6 +20,98 @@ function Expand-DriverPack {
     [IO.Directory]::Move($target,$driverRoot)
 }
 
+function New-MediaDriverFolder {
+    param([string]$Parent,[string]$Name)
+    $name = ($Name -replace '[\\/:*?"<>|\x00-\x1f]','-').Trim(' ','.')
+    if ($name.Length -gt 70) { $name = ($name.Substring(0,70) -replace '\s+\S*$','').TrimEnd(' ','.','-') }
+    $folder = Join-Path $Parent $name
+    $number = 2
+    while (Test-Path -LiteralPath $folder) {
+        $folder = Join-Path $Parent "$name ($number)"
+        $number++
+    }
+    [IO.Directory]::CreateDirectory($folder).FullName
+}
+
+function Copy-ComputeStickDrivers {
+    param([string]$BootWim,[int]$Index,[string]$DriverFolder)
+    # Use the source media's own x64 eMMC stack, including any supplied catalogs.
+    $repository = "$Index\Windows\System32\DriverStore\FileRepository"
+    $scratch = Join-Path $ScratchPath 'ComputeStick'
+    $null = Invoke-7Zip @('e','-tWIM',$BootWim,"$repository\sdbus.inf_amd64_*\*",
+        "$repository\sdstor.inf_amd64_*\*","-o$scratch",'-aos')
+    foreach ($name in 'sdbus.inf','sdbus.sys','dumpsd.sys','sdstor.inf','sdstor.sys') {
+        if (-not [IO.File]::Exists((Join-Path $scratch $name))) {
+            Write-Status "The source WinPE image lacks $name. Skipping the built-in Compute Stick fallback."
+            return
+        }
+    }
+    $target = New-MediaDriverFolder -Parent $DriverFolder -Name 'Windows eMMC'
+    foreach ($file in Get-ChildItem -LiteralPath $scratch -File) {
+        [IO.File]::Copy($file.FullName,(Join-Path $target $file.Name))
+    }
+    Write-Status "Copied the source Windows SD host and MMC drivers to $target."
+    $target
+}
+
+function Copy-ManualDrivers {
+    param([object[]]$Drivers,[string]$BootWim,[int]$Index)
+    $destination = Join-Path $MediaPath 'Drivers'
+    $null = [IO.Directory]::CreateDirectory($destination)
+    $groups = @($Drivers | Group-Object SelectionKey)
+    $guide = @(
+        'Windows Setup storage drivers',
+        'At the disk selection screen, choose Load driver, then Browse.',
+        'Open Drivers on the Windows installation volume. With Ventoy, look for the mounted ISO.',
+        'Select the folder for your controller and keep the compatible hardware filter enabled.',
+        'For AMD RAID, use one matching set. Load rcbottom, then rcraid, then rccfg.',
+        ''
+    )
+    $number = 0
+    foreach ($group in $groups) {
+        $first = $group.Group[0]
+        $family = $first.Family
+        $vendor = switch -Regex ($first.Id) {
+            'Dell' { 'Dell'; break }
+            'HP' { 'HP'; break }
+            'ASUS' { 'ASUS'; break }
+            'amd-raid' { 'AMD'; break }
+            default {
+                if ($first.Target -eq 'ManualOnly') { 'Intel Compute Stick' } else { 'Other' }
+            }
+        }
+        $purpose = $family.Purpose.Replace('Intel RST / VMD','Intel VMD').Replace(' / ',' ')
+        $name = "$purpose - $($family.Version)"
+        if ($name.Length + $family.Platform.Length + 3 -le 70) { $name += " - $($family.Platform)" }
+        $folder = New-MediaDriverFolder -Parent (Join-Path $destination $vendor) -Name $name
+        $number++
+        Set-StepProgress -Percent (100*$number/($groups.Count+1)) -Description "Copying $vendor $($family.Purpose) ($number of $($groups.Count))"
+        foreach ($driver in $group.Group) {
+            $inf = [IO.FileInfo]::new($driver.InfPath)
+            $base = if ($driver.AMDGroup) { Join-Path $driverRoot $driver.AMDGroup } else { $inf.DirectoryName }
+            $sections = Get-InfSections $inf.FullName
+            $strings = Get-InfStrings $sections
+            $files = @($inf.FullName,$driver.CatalogPath) + @(Get-DriverPayload -Inf $inf -Base $base -Sections $sections -Strings $strings)
+            foreach ($path in $files) {
+                if (-not $path.StartsWith("$base\",[StringComparison]::OrdinalIgnoreCase)) { throw "Invalid driver file $path" }
+                $copy = Join-Path $folder $path.Substring($base.Length+1)
+                $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy))
+                if (-not [IO.File]::Exists($copy)) { [IO.File]::Copy($path,$copy) }
+            }
+        }
+        $guide += $folder.Substring($MediaPath.Length+1)
+        $guide += "  $($family.Platform)"
+    }
+    $stick = Copy-ComputeStickDrivers -BootWim $BootWim -Index $Index -DriverFolder (Join-Path $destination 'Intel Compute Stick')
+    if ($stick) {
+        $guide += $stick.Substring($MediaPath.Length+1)
+        $guide += 'These are the built-in Windows SD host and eMMC drivers. Intel Compute Stick models require compatible x64 firmware and storage hardware.'
+    }
+    $instructions = Join-Path $destination 'Load drivers.txt'
+    if (-not [IO.File]::Exists($instructions)) { [IO.File]::WriteAllLines($instructions,[string[]]$guide,[Text.Encoding]::UTF8) }
+    Write-Status "Copied $($Drivers.Count) storage packages to $($groups.Count) folders under Drivers for manual loading."
+}
+
 function Get-CompressionOptions {
     param([long]$Bytes)
     $available = 1GB

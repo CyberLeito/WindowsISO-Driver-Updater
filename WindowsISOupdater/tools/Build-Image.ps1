@@ -26,6 +26,9 @@ Invoke-Step 'Copy installation media to the working folder' {
 } -End 15
 Invoke-Step 'Release source ISO' { Close-IsoVolume } -End 16
 $bootWim = Join-Path $MediaPath 'sources\boot.wim'
+Invoke-Step 'Copy manual storage drivers to Drivers' {
+    Copy-ManualDrivers -Drivers $availableDrivers -BootWim $bootWim -Index $bootImages[-1].Index
+} -End 19
 Clear-WritableFile $bootWim
 if ($AnswerFile) {
     $stagedAnswer = Join-Path $MediaPath 'autounattend.xml'
@@ -52,7 +55,7 @@ Invoke-Step 'Add the driver report to the ISO root' {
     $included = @(Write-ImageDriverReport -Plan $plan)
     $report = Join-Path $MediaPath 'Drivers Added by iXploiD.txt'
     if ([IO.File]::Exists($report)) { Clear-WritableFile $report }
-    $lines = @('Drivers Added by iXploiD', '') + $included
+    $lines = @('Drivers Added by iXploiD', '') + $included + @('For manual loading, browse to Drivers on the installation volume.')
     [IO.File]::WriteAllLines($report,[string[]]$lines,[Text.Encoding]::UTF8)
 } -End 91
 $suffix = '_DriversAdded_iXploiD_.iso'
@@ -85,6 +88,7 @@ Invoke-Step 'Save the finished ISO' {
         BootIndexes = $bootImages.Index
         WindowsDrivers = $false
         AddedDrivers = $addedCount
+        ManualDriverPackages = $availableDrivers.Count
         SkippedDrivers = $skipped.Count
         Elapsed = $RunClock.Elapsed.ToString()
     } | ConvertTo-Json | Set-Content -LiteralPath "$RunLogPath\Build-Result.json" -Encoding UTF8

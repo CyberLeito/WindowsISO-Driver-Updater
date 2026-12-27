@@ -43,9 +43,11 @@ function Get-ApprovedDrivers {
     foreach ($row in Import-Csv -LiteralPath "$PSScriptRoot\DriverModels.csv") { $models[$row.Id] = $row.Model }
     $blockedGroups = @{}
     $eligible = foreach ($driver in $drivers) {
-        if ($driver.Target -notin 'BootOnly','BootAndInstall') { continue }
+        if ($driver.Target -notin 'BootOnly','BootAndInstall','ManualOnly') { continue }
         $name = [IO.Path]::GetFileName($driver.InfPath)
-        if (-not (Test-SetupStorageDriver -Class $driver.Class -Name $name)) { continue }
+        if ($driver.Target -eq 'ManualOnly') {
+            if ($driver.Category -ne 'Downloaded' -or $driver.Class -ne 'SDHost' -or $driver.Provider -notmatch 'Intel') { continue }
+        } elseif (-not (Test-SetupStorageDriver -Class $driver.Class -Name $name)) { continue }
         foreach ($field in 'InfPath','CatalogPath') {
             $path = [IO.Path]::GetFullPath((Join-Path $driverRoot $driver.$field))
             if (-not $path.StartsWith("$driverRoot\drivers\",[StringComparison]::OrdinalIgnoreCase)) {

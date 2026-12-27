@@ -60,6 +60,7 @@ try {
             $percent = -1
             if ($step -like 'Copy installation media*') { $overall = 7 }
             elseif ($step -like 'Release source ISO*') { $overall = 15 }
+            elseif ($step -like 'Copy manual storage drivers*') { $overall = 16; $serviceStart = 19 }
             elseif ($step -like 'Mount boot-index-*') {
                 if (-not $bootCount) {
                     $bootCount = @(Import-Csv -LiteralPath "$run\Boot-Images.csv").Count
