@@ -1,4 +1,4 @@
-﻿function Assert-MicrosoftTool {
+function Assert-MicrosoftTool {
     param([string]$Path)
     if (-not [IO.File]::Exists($Path)) {
         throw "Missing bundled tool $Path. Restore the project's WindowsISOupdater\tools folder."
@@ -61,23 +61,6 @@ function Get-WimMetadata {
             Architecture = 'amd64'
             Build = [int]$version.BUILD
             Version = "$($version.MAJOR).$($version.MINOR).$($version.BUILD).$($version.SPBUILD)"
-        }
-    }
-}
-
-function Get-ProImage {
-    param([object[]]$Images)
-    $matches = @($Images | Where-Object Edition -eq 'Professional')
-    if ($matches.Count -ne 1) { throw 'The installation image must contain exactly one Windows 11 Pro (Professional) edition.' }
-    return $matches[0]
-}
-
-function Assert-ImageMetadata {
-    param([object[]]$Expected,[object[]]$Actual)
-    if ($Actual.Count -ne $Expected.Count) { throw 'The image count changed during servicing.' }
-    for ($i = 0; $i -lt $Expected.Count; $i++) {
-        foreach ($key in 'Index','Name','Edition','Version','Architecture') {
-            if ($Expected[$i].$key -ne $Actual[$i].$key) { throw "Unexpected $key change at image index $($Expected[$i].Index)." }
         }
     }
 }

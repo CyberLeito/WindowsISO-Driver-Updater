@@ -14,12 +14,9 @@ function Get-DownloadDriver {
     }
     $driverVersion = $Matches[1]
     $class = $version.Class
-    $storage = $class -in 'SCSIAdapter','HDC','Storage','SDHost','DiskDrive','StorageVolume'
-    $inputDevice = $class -in 'Keyboard','Mouse' -or ($class -eq 'HIDClass' -and $Inf.BaseName -match 'keyboard|mouse|touch|digitizer|hidmini|hidi2c|hidspi|typecover|precision|elan|synaptics|trackpad')
-    $controller = $class -in 'System','USB','USBDevice' -and $Inf.BaseName -match 'VMD|GPIO|I2C|I3C|SerialIO|LPSS|USB.*(host|hub|controller|xhci)|xhci|usbhub|USB4|NVMe|SATA|RAID'
-    $raid = $Inf.Name -in 'rcbottom.inf','rcraid.inf','rccfg.inf'
-    if (-not ($storage -or $inputDevice -or $controller -or $raid)) {
-        throw "Outside the Windows Setup storage and input scope ($class)."
+    if (-not (Test-SetupStorageDriver -Class $class -Name $Inf.Name) -or
+        $strings.Values -match 'FCoE|Fibre Channel over Ethernet') {
+        throw "Outside the Windows Setup storage scope ($class)."
     }
     $decorations = foreach ($line in $sections['Manufacturer']) {
         $pair = $line -split '=',2
@@ -68,7 +65,7 @@ function Get-DownloadDriver {
         }
     }
     $amd = ''
-    if ($raid) {
+    if ($Inf.Name -in 'rcbottom.inf','rcraid.inf','rccfg.inf') {
         $amd = $Inf.DirectoryName
         if ($Inf.Directory.Name -in 'rcbottom','rcraid','rcconfig','rccfg') { $amd = $Inf.Directory.Parent.FullName }
     }

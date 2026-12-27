@@ -77,7 +77,7 @@ function Show-UpdateWindow {
         'Review' {'Review Windows ISO'}
         'Drivers' {'Verify driver packages'}
         'Cleanup' {'Compress drivers'}
-        'Monitor' {'Windows 11 Pro ISO build'}
+        'Monitor' {'Windows 11 Setup ISO build'}
         default {'Update Windows 11 ISO'}
     }
     $heading = New-Label $title 17 $ink $true
@@ -107,13 +107,7 @@ function Show-UpdateWindow {
     }
     $layout.Controls.Add($actions,0,4)
     if ($Mode -ne 'Build') { $layout.RowStyles[4].Height = 0 }
-    $includeWindows = [Windows.Forms.CheckBox]::new()
-    $includeWindows.Text = 'Add drivers to Windows 11 Pro (install.wim)'
-    $includeWindows.ForeColor = $ink
-    $includeWindows.Dock = 'Fill'
-    $includeWindows.Margin = [Windows.Forms.Padding]::new(0)
-    $includeWindows.Checked = $Options.ContainsKey('IncludeWindowsDrivers') -and $Options.IncludeWindowsDrivers
-    $actions.Controls.Add($includeWindows,0,0)
+    $actions.Controls.Add((New-Label 'Windows Setup storage drivers (boot.wim)' 10 $muted $true),0,0)
     foreach ($caption in 'Select ISO','Choose drivers','Compress Drivers') {
         $button = [Windows.Forms.Button]::new()
         $button.Text = $caption
@@ -180,7 +174,7 @@ function Show-UpdateWindow {
     $layout.Controls.Add((New-Label 'iXploid 2026' 9 $muted),0,9)
     $form.AcceptButton = $ok
     $updateReady = {
-        $available = @($state.Catalog | Where-Object { $_.Setup -or $includeWindows.Checked })
+        $available = $state.Catalog
         $count = @($available | Where-Object { $_.Key -notin $state.Excluded }).Count
         $stepText.Text = "$count of $($available.Count) driver families selected"
         $ok.Enabled = $Options.ContainsKey('IsoPath')
@@ -194,7 +188,6 @@ function Show-UpdateWindow {
         $chooseIso.Enabled = $false
         $chooseDrivers.Enabled = $false
         $compress.Enabled = $false
-        $includeWindows.Enabled = $false
         $ok.Enabled = $false
         $ok.Text = 'OK'
         $openLogs.Enabled = $false
@@ -227,16 +220,14 @@ function Show-UpdateWindow {
             }
         } finally { $picker.Dispose() }
     })
-    $includeWindows.Add_CheckedChanged({ if ($state.Mode -eq 'Ready') { & $updateReady } })
     $chooseDrivers.Add_Click({
-        Show-DriverPicker -Owner $form -Items $state.Catalog -Excluded $state.Excluded -IncludeWindows:$includeWindows.Checked
+        Show-DriverPicker -Owner $form -Items $state.Catalog -Excluded $state.Excluded
         $state.Excluded = @(Get-ExcludedDrivers)
         & $updateReady
     })
     $compress.Add_Click({ & $startTask 'Cleanup' @{Cleanup=$true} })
     $ok.Add_Click({
         if ($state.Mode -ne 'Ready') { $form.Close(); return }
-        $Options.IncludeWindowsDrivers = $includeWindows.Checked
         & $startTask 'Build' $Options
     })
     $openFolder.Add_Click({
@@ -349,7 +340,6 @@ function Show-UpdateWindow {
                     $chooseIso.Enabled = $true
                     $chooseDrivers.Enabled = $true
                     $compress.Enabled = $true
-                    $includeWindows.Enabled = $true
                     $ok.Text = 'Start'
                     & $updateReady
                     $log.ScrollToCaret()

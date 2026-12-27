@@ -1,8 +1,17 @@
+function Test-SetupStorageDriver {
+    param([string]$Class,[string]$Name)
+    # Intel's Ethernet FCoE miniport also declares SCSIAdapter.
+    if ($Name -eq 'ifm63x64.inf' -or $Name -match 'FCoE') { return $false }
+    if ($Class -in 'SCSIAdapter','HDC','Storage','SDHost','DiskDrive','StorageVolume') { return $true }
+    # AMD RAID and Intel VMD include components registered under System.
+    return ($Class -eq 'System' -and $Name -in 'rcbottom.inf','rcraid.inf','rccfg.inf','iaNullVMD.inf')
+}
+
 function Get-ApprovedDrivers {
     param([switch]$VerifyFiles)
     $manifest = Join-Path $driverRoot 'drivers\manifests'
     $planFile = Join-Path $manifest 'Driver-Plan.csv'
-    if ($VerifyFiles -and (Get-Sha256 $planFile) -ne 'FF2E3D2D013F04C32CAE2E17E4E221157659ECCC9901F2507422F22F988C69B0') {
+    if ($VerifyFiles -and (Get-Sha256 $planFile) -ne 'C8A531186A6185296296B8F9CF65098993518FD4C097886C3889C907CCBEB9C4') {
         throw 'The driver selection differs from the reviewed plan. Restore Driver-Plan.csv before servicing.'
     }
     $drivers = @(Import-Csv -LiteralPath $planFile)
@@ -18,7 +27,8 @@ function Get-ApprovedDrivers {
     $models = @{}
     foreach ($row in Import-Csv -LiteralPath "$PSScriptRoot\DriverModels.csv") { $models[$row.Id] = $row.Model }
     foreach ($driver in $drivers) {
-        if ($driver.Category -eq 'Downloaded') { $driver.Target = 'BootOnly' }
+        if ($driver.Target -notin 'BootOnly','BootAndInstall') { continue }
+        if (-not (Test-SetupStorageDriver -Class $driver.Class -Name ([IO.Path]::GetFileName($driver.InfPath)))) { continue }
         $family = Get-DriverFamily -Driver $driver -Model $models[$driver.Id]
         $driver | Add-Member -NotePropertyName Family -NotePropertyValue $family
         $driver | Add-Member -NotePropertyName SelectionKey -NotePropertyValue $family.Key
@@ -29,14 +39,14 @@ function Get-ApprovedDrivers {
             }
             $driver.$field = $path
         }
+        $driver
     }
-    return $drivers
 }
 
 function Assert-DriverFiles {
     param([object[]]$Drivers,[string]$Manifest,[switch]$Bundled)
     $filesFile = Join-Path $manifest 'Driver-Files.csv'
-    if ($Bundled -and (Get-Sha256 $filesFile) -ne 'A85CBA81512811CC8DC873F913CD81DE45AEE0914A557AF4654036C50B9F6B9F') {
+    if ($Bundled -and (Get-Sha256 $filesFile) -ne '7F62917BB7ED6D9001309EB42CA23CF9FA79372DF33B65DC5AF0651B94B4D827') {
         throw 'The driver file manifest differs from the reviewed set. Restore Driver-Files.csv.'
     }
     $entries = @(Import-Csv -LiteralPath $filesFile)
@@ -63,10 +73,8 @@ function Assert-DriverFiles {
 }
 
 function Get-ImageDrivers {
-    param([object[]]$Drivers, [string]$Image, [int]$Build)
-    $targets = if ($Image -eq 'boot') { 'BootOnly','BootAndInstall' } else { 'InstallOnly','BootAndInstall' }
+    param([object[]]$Drivers, [int]$Build)
     $selected = foreach ($driver in $Drivers) {
-        if ($driver.Target -notin $targets) { continue }
         # The approved model decorations declare the minimum compatible Windows build.
         $matchesBuild = $false
         foreach ($decoration in ($driver.OSDecorations -split ';')) {
@@ -79,7 +87,7 @@ function Get-ImageDrivers {
         if ($matchesBuild) {
             $driver
         } else {
-            Write-Status "Skipping $([IO.Path]::GetFileName($driver.InfPath)) for $Image build $Build ($($driver.OSDecorations))."
+            Write-Status "Skipping $([IO.Path]::GetFileName($driver.InfPath)) for boot.wim build $Build ($($driver.OSDecorations))."
         }
     }
     $raidGroups = @($selected | Where-Object AMDGroup | Group-Object AMDGroup)
@@ -89,7 +97,7 @@ function Get-ImageDrivers {
             throw "Incomplete AMD RAID family: $($group.Name)"
         }
     }
-    if (-not $selected) { throw "No approved drivers matched $Image build $Build." }
+    if (-not $selected) { throw "No approved storage drivers matched boot.wim build $Build." }
     # Keep all RAID families in order across three component passes.
     foreach ($name in 'rcbottom.inf','rcraid.inf','rccfg.inf') {
         foreach ($group in $raidGroups) {

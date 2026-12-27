@@ -1,5 +1,5 @@
 function Show-DriverPicker {
-    param([Windows.Forms.Form]$Owner,[object[]]$Items,[string[]]$Excluded,[switch]$IncludeWindows)
+    param([Windows.Forms.Form]$Owner,[object[]]$Items,[string[]]$Excluded)
     $dialog = [Windows.Forms.Form]::new()
     $dialog.Text = 'Choose drivers'
     $dialog.Icon = $Owner.Icon
@@ -31,7 +31,7 @@ function Show-DriverPicker {
     $list.Dock = 'Fill'
     $list.CheckOnClick = $true
     $list.HorizontalScrollbar = $true
-    $list.DisplayMember = if ($IncludeWindows) { 'Label' } else { 'SetupLabel' }
+    $list.DisplayMember = 'Label'
     $list.IntegralHeight = $false
     $layout.Controls.Add($list,0,2)
     $buttons = [Windows.Forms.FlowLayoutPanel]::new()
@@ -65,7 +65,6 @@ function Show-DriverPicker {
             $list.Items.Clear()
             $query = $search.Text.Trim()
             foreach ($item in $Items) {
-                if (-not $IncludeWindows -and -not $item.Setup) { continue }
                 if ($item.Search.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
                     $null = $list.Items.Add($item,[bool]$chosen[$item.Key])
                 }
@@ -76,7 +75,7 @@ function Show-DriverPicker {
     $all.Add_Click({ for ($i=0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i,$true) } })
     $none.Add_Click({ for ($i=0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i,$false) } })
     $save.Add_Click({
-        $selected = @($Items | Where-Object { $chosen[$_.Key] -and $_.Setup })
+        $selected = @($Items | Where-Object { $chosen[$_.Key] })
         if (-not $selected.Count) {
             $hint.Text = 'Select at least one Setup driver before saving.'
             $hint.ForeColor = [Drawing.Color]::Firebrick

@@ -15,7 +15,6 @@ foreach ($directory in $stageParent,$outputFolder) {
 $disk = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Root))
 if ($disk.DriveFormat -ne 'NTFS') { throw 'Use an NTFS workspace for offline WIM servicing.' }
 $required = 2 * $source.Length + 4GB
-if ($IncludeWindowsDrivers -and $installSource -like '*.esd') { $required += 2 * $source.Length }
 if ($disk.AvailableFreeSpace -lt $required) { throw "At least $([math]::Ceiling($required/1GB)) GiB free space is needed for temporary files." }
 $null = New-Item -ItemType Directory -Path $stage
 $stageCreated = $true
@@ -27,37 +26,19 @@ Invoke-Step 'Copy installation media to the working folder' {
 } -End 15
 Invoke-Step 'Release source ISO' { Close-IsoVolume } -End 16
 $bootWim = Join-Path $MediaPath 'sources\boot.wim'
-$installWim = Join-Path $MediaPath 'sources\install.wim'
-$installEsd = Join-Path $MediaPath 'sources\install.esd'
 Clear-WritableFile $bootWim
-if ($IncludeWindowsDrivers -and [IO.File]::Exists($installEsd)) {
-    $exported = 0
-    foreach ($image in $installImages) {
-        $exported++
-        Invoke-Step "Export ESD index $($image.Index) to install.wim" {
-            $null = Invoke-Dism -Arguments @('/Export-Image',"/SourceImageFile:$installEsd","/SourceIndex:$($image.Index)","/DestinationImageFile:$installWim",'/Compress:max','/CheckIntegrity')
-        } -End (16+12*$exported/$installImages.Count)
-    }
-    Assert-ImageMetadata -Expected $installImages -Actual @(Get-WimMetadata $installWim)
-    Clear-WritableFile $installEsd
-    Remove-Item -LiteralPath $installEsd
-}
-if ($IncludeWindowsDrivers) { Clear-WritableFile $installWim }
 if ($AnswerFile) {
     $stagedAnswer = Join-Path $MediaPath 'autounattend.xml'
     [IO.File]::Copy($AnswerFile,$stagedAnswer,$false)
 }
 $serviceStart = $overall
 $weight = 0
-$totalWeight = $plan.Count + [int]$IncludeWindowsDrivers.IsPresent
 $addedCount = 0
 $skipped = [Collections.Generic.List[object]]::new()
 foreach ($item in $plan) {
     $weight++
-    if ($item.Image -eq 'install') { $weight++ }
-    $wim = if ($item.Image -eq 'boot') { $bootWim } else { $installWim }
-    $target = $serviceStart + (90-$serviceStart)*$weight/$totalWeight
-    $result = Service-WimIndex -WimFile $wim -Index $item.Index -Drivers $item.Drivers -End $target
+    $target = $serviceStart + (90-$serviceStart)*$weight/$plan.Count
+    $result = Service-WimIndex -WimFile $bootWim -Index $item.Index -Drivers $item.Drivers -End $target
     $item.Drivers = $result.Added.ToArray()
     $addedCount += $item.Drivers.Count
     $skipped.AddRange($result.Skipped)
@@ -102,11 +83,9 @@ Invoke-Step 'Save the finished ISO' {
         Source = $IsoPath
         Output = $outputIso
         BootIndexes = $bootImages.Index
-        WindowsDrivers = $IncludeWindowsDrivers.IsPresent
+        WindowsDrivers = $false
         AddedDrivers = $addedCount
         SkippedDrivers = $skipped.Count
-        ProIndex = if ($IncludeWindowsDrivers) { $pro.Index } else { $null }
-        ProVersion = $pro.Version
         Elapsed = $RunClock.Elapsed.ToString()
     } | ConvertTo-Json | Set-Content -LiteralPath "$RunLogPath\Build-Result.json" -Encoding UTF8
     Write-Status "Created ISO $outputIso"

@@ -82,7 +82,7 @@ function Invoke-Tool {
         $start.StandardOutputEncoding = [Text.Encoding]::UTF8
         $start.StandardErrorEncoding = [Text.Encoding]::UTF8
     }
-    $verb = @($Arguments | Where-Object { $_ -match '^/(Mount-Image|Unmount-Image|Add-Driver|Export-Image)$' })
+    $verb = @($Arguments | Where-Object { $_ -match '^/(Mount-Image|Unmount-Image|Add-Driver)$' })
     $operation = "$tool $verb".Trim()
     $command = "$Executable $($start.Arguments)"
     $native = [IO.StreamWriter]::new($NativeLog,$true,[Text.UTF8Encoding]::new($false))

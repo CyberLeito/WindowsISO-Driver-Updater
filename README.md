@@ -4,20 +4,22 @@ To install, run the standalone launcher from the folder where you want the proje
 
 The download contains separate [tools.7z](WindowsISOupdater/tools.7z) and [drivers.7z](WindowsISOupdater/drivers/drivers.7z) archives. The included portable 7-Zip unpacks the tools during setup. The updater manages the driver archive separately.
 
+The updater adds storage drivers to Windows Setup (WinPE) so technicians can see disks and SSDs during installation. The bundled pack contains 70 packages with 64 distinct INF files, including Intel RST, VMD and VROC, AMD RAID, Surface NVMe and SD controllers. Use a USB keyboard and mouse when the built-in input devices need model-specific drivers. Install the remaining device drivers after Windows Setup.
+
 ## Update an image
 
 1. Put a new Windows 11 x64 ISO directly in `ISO`. If you have an answer file, place it beside the ISO as `ISO\autounattend.xml` before starting. Use standard Windows installation media with `sources\boot.wim` and either `sources\install.wim` or `sources\install.esd`.
 2. Double-click [Add-Drivers-to-Windows-ISO.cmd](Add-Drivers-to-Windows-ISO.cmd). The updater opens under your Windows account and automatically selects a single ISO. Use **Select ISO** to pick a different source or choose from several files.
-3. Use **Choose drivers** to edit the selection. Leave **Add drivers to Windows 11 Pro (install.wim)** unchecked for Setup only. Check it to include the installed Pro edition. Click **Start** and approve the Windows administrator prompt if shown. The top bar shows overall progress and the bottom bar tracks the current operation.
+3. Use **Choose drivers** to edit the selection. Click **Start** and approve the Windows administrator prompt if shown. The top bar shows overall progress and the bottom bar tracks the current operation.
 4. After completion, click **Open Folder** to open `Output` in File Explorer with the new ISO selected. A source named `Windows.iso` produces `Windows_DriversAdded_iXploiD_.iso`. A repeat build uses `Windows (2)_DriversAdded_iXploiD_.iso` to preserve the earlier copy.
 
 Copy the entire project folder to a local NTFS drive on a Windows 11 x64 PC. The updater uses the included DISM 10.0.26100.9457, its recovery module and Oscdimg 2.56. Windows supplies PowerShell 5.1, Windows Forms, Robocopy, ISO mounting and the WIM mounting drivers. The updater requires administrator access for imaging and recovery.
 
-For a 9 GB WIM-based ISO, allow at least 22 GiB of free workspace. ESD conversion needs additional space. The script checks space before copying the media.
+For a 9 GB ISO, allow at least 22 GiB of free workspace. The script checks space before copying the media.
 
 ## Driver selection and downloads
 
-Place extracted driver folders or archives in `DownloadedDrivers`. The updater looks for Windows x64 storage, RAID, input and controller drivers needed by Windows Setup. It checks the INF models, catalog signature and referenced files. New downloads go into WinPE only, including when the separate Pro option is enabled.
+Place extracted driver folders or archives in `DownloadedDrivers`. The updater checks for Windows x64 storage controllers and their RAID or VMD components. It checks the INF models, catalog signature and referenced files. It skips keyboard, mouse, touch, platform and other non-storage packages.
 
 Portable 7-Zip reads EXE, ZIP, CAB, 7z, RAR, MSI and other supported archive formats. The updater skips packages it cannot extract and never runs the installers. It reports new driver families in a message and records detections and skips in the activity log and Timing.log. The original downloads remain in place.
 
@@ -28,7 +30,7 @@ The updater expands [drivers.7z](WindowsISOupdater/drivers/drivers.7z) once and 
 
 ## Edition and answer file
 
-The updater services all indexes in `boot.wim` and opens the source ISO read-only. The default Setup-only build copies the original installation image as supplied. With the checkbox selected, the updater finds **Professional** (Windows 11 Pro) by edition ID and adds drivers to that index alone. For an ESD source, this option exports all editions to `install.wim` before servicing Pro. All editions are retained.
+The updater services all indexes in `boot.wim` and opens the source ISO read-only. It copies `install.wim` or `install.esd` as supplied, preserving all Windows editions. The storage controller must also have a compatible driver when Windows first boots from the installed disk.
 
 For an ISO directly inside `ISO`, the updater automatically reads `ISO\autounattend.xml` if the source lacks a root answer file. It copies the XML byte-for-byte to the root of the new ISO. A source ISO with its own `autounattend.xml` keeps that file. For a different filename or location, use `-AnswerFile` explicitly with a source that has no embedded answer file.
 
@@ -45,9 +47,6 @@ Run these commands from the project folder. Replace `New-Windows.iso` with your 
 
 # Setup-only build in the console
 .\Add-Drivers-to-Windows-ISO.cmd -Console -IsoPath '.\ISO\New-Windows.iso'
-
-# Include the installed Windows 11 Pro image
-.\Add-Drivers-to-Windows-ISO.cmd -Console -IsoPath '.\ISO\New-Windows.iso' -IncludeWindowsDrivers
 
 # Optional external answer file for media without autounattend.xml
 .\Add-Drivers-to-Windows-ISO.cmd -IsoPath '.\ISO\New-Windows.iso' -AnswerFile '.\ISO\MyAnswer.xml'
@@ -83,7 +82,7 @@ If another servicing process is still using the files, let it finish and relaunc
 | `WindowsISOupdater\settings` | Driver exclusions per Windows account |
 | `WindowsISOupdater\work` | Private staging directories for builds and driver updates |
 
-The updater loads the bundled driver plan and any imported packages and filters it by the target build. DISM uses `/CheckIntegrity` for WIM mounts, commits and ESD exports. The normal build skips whole-ISO hashing, file-by-file comparisons, installed driver inventory scans and remounting the finished ISO. It saves the ISO after Oscdimg succeeds and reports the file path in `Build-Result.json`.
+The updater loads the bundled driver plan and any imported packages and filters it by the target build. DISM uses `/CheckIntegrity` for WIM mounts and commits. The normal build skips whole-ISO hashing, file-by-file comparisons, installed driver inventory scans and remounting the finished ISO. It saves the ISO after Oscdimg succeeds and reports the file path in `Build-Result.json`.
 
 Use `-ReviewOnly` to calculate the source ISO SHA-256 and review the boot catalog. Use `-VerifyDrivers` to check the bundled and imported driver files.
 

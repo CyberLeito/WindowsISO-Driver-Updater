@@ -27,7 +27,6 @@ while ($Process -and -not [IO.File]::Exists($timing)) {
 if ($Events) { $Events.Enqueue(@{Kind='Folder';Path=$run}) }
 $bootCount = 0
 $serviceStart = 16
-$setupOnly = $false
 $overall = 0
 $step = 'Reading the build log'
 $percent = -1
@@ -51,7 +50,6 @@ try {
         if ($Events) { $Events.Enqueue(@{Kind='Log';Text=$line}) } else { Write-Host $line }
         $text = $line -replace '^\[.*?\] \[\+.*?\] ', ''
         if ($text -match '^ERROR (.+)') { $failure = $Matches[1] }
-        if ($text -like 'Setup only.*') { $setupOnly = $true }
         if ($text -match '^Total elapsed time (\d+:\d+:\d+)') {
             if ($Events) { $Events.Enqueue(@{Kind='Duration';Text=$Matches[1]}) }
             $finished = $true
@@ -62,15 +60,12 @@ try {
             $percent = -1
             if ($step -like 'Copy installation media*') { $overall = 7 }
             elseif ($step -like 'Release source ISO*') { $overall = 15 }
-            elseif ($step -like 'Export ESD index*') { $serviceStart = 28; $overall = 16 }
-            elseif ($step -match '^Mount (boot|install)-index-') {
+            elseif ($step -like 'Mount boot-index-*') {
                 if (-not $bootCount) {
                     $bootCount = @(Import-Csv -LiteralPath "$run\Boot-Images.csv").Count
-                    $totalWeight = if ($setupOnly) { $bootCount } else { $bootCount + 2 }
                 }
-                $span = (90 - $serviceStart) / $totalWeight
+                $span = (90 - $serviceStart) / $bootCount
                 $overall = $serviceStart + $slot*$span
-                if ($Matches[1] -eq 'install') { $span *= 2 }
                 $slot++
                 $mountStart = $overall
             } elseif ($step -like 'Add drivers to *') { $overall = $mountStart + 0.17*$span }

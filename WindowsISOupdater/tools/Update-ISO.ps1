@@ -6,7 +6,6 @@ param(
     [Parameter(ParameterSetName='Build')]
     [Parameter(ParameterSetName='Review')][string]$AnswerFile,
     [Parameter(ParameterSetName='Build')]
-    [Parameter(ParameterSetName='Review')][switch]$IncludeWindowsDrivers,
     [Parameter(Mandatory,ParameterSetName='Review')][switch]$ReviewOnly,
     [Parameter(Mandatory,ParameterSetName='Drivers')][switch]$VerifyDrivers,
     [Parameter(Mandatory,ParameterSetName='Cleanup')][Alias('CompressDrivers')][switch]$Cleanup,
@@ -29,7 +28,6 @@ try {
     elseif ($Cleanup) { $options.Cleanup = $true }
     else {
         if ($ReviewOnly) { $options.ReviewOnly = $true }
-        if ($IncludeWindowsDrivers) { $options.IncludeWindowsDrivers = $true }
         if (-not $IsoPath) {
             $folder = Join-Path $project 'ISO'
             $null = [IO.Directory]::CreateDirectory($folder)

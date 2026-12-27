@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Adds the approved storage and input drivers to Windows 11 x64 Setup and optionally Pro.
+    Adds approved storage drivers to Windows 11 x64 Setup in boot.wim.
 .DESCRIPTION
     Place new sources in iso. The source ISO stays read-only.
     ReviewOnly checks input media and VerifyDrivers checks the local pack.
@@ -12,8 +12,6 @@ param(
     [Parameter(ParameterSetName='Review')][string]$IsoPath,
     [Parameter(ParameterSetName='Build')]
     [Parameter(ParameterSetName='Review')][string]$AnswerFile,
-    [Parameter(ParameterSetName='Build')]
-    [Parameter(ParameterSetName='Review')][switch]$IncludeWindowsDrivers,
     [Parameter(Mandatory,ParameterSetName='Review')][switch]$ReviewOnly,
     [Parameter(Mandatory,ParameterSetName='Drivers')][switch]$VerifyDrivers,
     [Parameter(Mandatory,ParameterSetName='Cleanup')][Alias('CompressDrivers')][switch]$Cleanup,
@@ -95,7 +93,6 @@ if (-not $administrator -and $PSCmdlet.ParameterSetName -in 'Build','Prepare','C
         $arguments = @('-NoProfile','-NonInteractive','-STA','-File',('"' + $PSCommandPath + '"'),'-MountTimeoutSeconds',$MountTimeoutSeconds)
         if ($build) {
             $arguments += @('-RunId',$RunId,'-RequestingSid',$RequestingSid,'-IsoPath',('"' + $IsoPath + '"'))
-            if ($IncludeWindowsDrivers) { $arguments += '-IncludeWindowsDrivers' }
             if ($AnswerFile) { $arguments += @('-AnswerFile',('"' + $AnswerFile + '"')) }
         } else { $arguments += '-RecoverOnly' }
         try {
@@ -132,7 +129,7 @@ try {
                 Expand-DriverPack
                 Import-DownloadedDrivers
                 $catalog = @(Get-DriverCatalog -Drivers @(Get-ApprovedDrivers))
-                Write-DriverList -Catalog $catalog -Path "$driverFolder\IncludedDrivers.txt" -SetupOnly
+                Write-DriverList -Catalog $catalog -Path "$driverFolder\IncludedDrivers.txt"
             } -End 8
         }
         Invoke-Step 'Compress drivers' { Compress-DriverPack } -End 99
@@ -150,12 +147,11 @@ try {
     $drivers = @(Invoke-Step 'Load driver packages' { Get-ApprovedDrivers } -End $(if ($Prepare) { 95 } else { 1 }))
     $excluded = @(Get-ExcludedDrivers -Sid $RequestingSid)
     $catalog = @(Get-DriverCatalog -Drivers $drivers)
-    Write-DriverList -Catalog $catalog -Path "$driverFolder\IncludedDrivers.txt" -SetupOnly
+    Write-DriverList -Catalog $catalog -Path "$driverFolder\IncludedDrivers.txt"
     if ($Prepare) {
         $Events.Enqueue(@{Kind='Catalog';Items=$catalog;Excluded=$excluded})
-        $setup = @($catalog | Where-Object Setup)
-        $total = ($setup | Measure-Object SetupCount -Sum).Sum
-        Write-Status "Available for Windows Setup. $total drivers in $($setup.Count) families."
+        $total = @($drivers.Hash | Sort-Object -Unique).Count
+        Write-Status "Available for Windows Setup. $total distinct storage INFs in $($catalog.Count) families."
         return
     }
     $drivers = @($drivers | Where-Object { $_.SelectionKey -notin $excluded })
@@ -182,7 +178,6 @@ try {
     $installSource = $installFiles[0]
     $bootImages = @(Invoke-Step 'Inspect boot image indexes' { Get-WimMetadata $bootSource } -End $(if ($ReviewOnly) { 87 } else { 5 }))
     $installImages = @(Invoke-Step 'Inspect Windows editions' { Get-WimMetadata $installSource } -End $(if ($ReviewOnly) { 90 } else { 6 }))
-    $pro = Get-ProImage $installImages
     if ($ReviewOnly) {
         $sourceCatalog = @(Invoke-Step 'Verify source BIOS and UEFI boot catalog' {
             & "$Root\tools\Test-IsoBootCatalog.ps1" -IsoPath $IsoPath -ReferenceDirectory $media
@@ -197,15 +192,10 @@ try {
     $bootImages | Export-Csv -LiteralPath "$RunLogPath\Boot-Images.csv" -NoTypeInformation -Encoding UTF8
     $installImages | Export-Csv -LiteralPath "$RunLogPath\Install-Images.csv" -NoTypeInformation -Encoding UTF8
     $plan = @(foreach ($image in $bootImages) {
-        $selection = @(Get-ImageDrivers -Drivers $drivers -Image 'boot' -Build $image.Build)
+        $selection = @(Get-ImageDrivers -Drivers $drivers -Build $image.Build)
         [pscustomobject]@{Image='boot';Index=$image.Index;Name=$image.Name;Build=$image.Build;Drivers=$selection}
     })
-    if ($IncludeWindowsDrivers) {
-        $proDrivers = @(Get-ImageDrivers -Drivers $drivers -Image 'install' -Build $pro.Build)
-        $plan += [pscustomobject]@{Image='install';Index=$pro.Index;Name=$pro.Name;Build=$pro.Build;Drivers=$proDrivers}
-    } else {
-        Write-Status "Setup only. Preserving $([IO.Path]::GetFileName($installSource)) as supplied."
-    }
+    Write-Status "Setup only. Preserving $([IO.Path]::GetFileName($installSource)) as supplied."
     foreach ($item in $plan) {
         $count = @($item.Drivers.Hash | Sort-Object -Unique).Count
         Write-Status "$($item.Image) index $($item.Index) $($item.Name), build $($item.Build), $($item.Drivers.Count) planned packages ($count distinct INFs)."
