@@ -17,7 +17,7 @@ The updater detects the release from the build number shared by all editions in 
 
 Copy the entire project folder to a local NTFS drive on a Windows 11 x64 PC. The updater uses the included DISM 10.0.26100.9457, its recovery module and Oscdimg 2.56. Windows supplies PowerShell 5.1, Windows Forms, Robocopy, ISO mounting and the WIM mounting drivers. The updater requires administrator access for imaging and recovery.
 
-The updater reads the installation image to set the mounted volume label. File Explorer shows `Windows 11 Drivers added iXploiD` or `Windows 10 Drivers added iXploiD`. For mixed or unidentified editions, the label is `Windows Drivers added _iXploiD_`. The versioned labels use all 32 characters available in Windows.
+The updater reads the installation image to set the mounted volume label. File Explorer shows `Windows 11 26H2 Drvd_iXploiD_` or `Windows 10 22H2 Drvd_iXploiD_`, for example. If only the Windows version is known, the label omits the release, as in `Windows 11 Drvd_iXploiD_`. For mixed or unidentified Windows versions, the label is `Windows Drvd_iXploiD_`.
 
 For a 9 GB ISO, allow at least 22 GiB of free workspace. The script checks space before copying the media.
 

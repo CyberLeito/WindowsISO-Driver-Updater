@@ -190,7 +190,7 @@ try {
     } else {
         Write-Status 'No single Windows release identified. Keeping the source name without adding a release tag.'
     }
-    $volumeLabel = Get-IsoVolumeLabel -Images $installImages
+    $volumeLabel = Get-IsoVolumeLabel -Images $installImages -Release $release
     Write-Status "Output ISO volume label $volumeLabel"
     if ($ReviewOnly) {
         $sourceCatalog = @(Invoke-Step 'Verify source BIOS and UEFI boot catalog' {

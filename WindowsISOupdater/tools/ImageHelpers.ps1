@@ -72,9 +72,9 @@ function Get-WimMetadata {
 }
 
 function Get-IsoVolumeLabel {
-    param([object[]]$Images)
+    param([object[]]$Images,[string]$Release)
     # Use the installed editions. A Windows 11 Setup image can deploy Windows 10.
-    $fallback = 'Windows Drivers added _iXploiD_'
+    $fallback = 'Windows Drvd_iXploiD_'
     $versions = foreach ($image in $Images) {
         if ($image.Edition -like 'Server*' -or $image.Name -match '\bServer\b') { return $fallback }
         if ($image.Build -ge 22000) { '11' }
@@ -83,9 +83,11 @@ function Get-IsoVolumeLabel {
         else { return $fallback }
     }
     $versions = @($versions | Sort-Object -Unique)
-    # The versioned label fits the 32-character Windows limit without the underscores.
-    if ($versions.Count -eq 1) { return "Windows $($versions[0]) Drivers added iXploiD" }
-    return $fallback
+    if ($versions.Count -ne 1) { return $fallback }
+    $parts = @('Windows',$versions[0])
+    if ($Release) { $parts += $Release }
+    $parts += 'Drvd_iXploiD_'
+    return ($parts -join ' ')
 }
 
 function Get-WindowsRelease {
