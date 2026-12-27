@@ -88,6 +88,48 @@ function Get-IsoVolumeLabel {
     return $fallback
 }
 
+function Get-WindowsRelease {
+    param([object[]]$Images)
+    # Use exact client builds. Setup itself can use a different build from the installed editions.
+    $releases = @{
+        19042 = '20H2'
+        19043 = '21H1'
+        19044 = '21H2'
+        19045 = '22H2'
+        22000 = '21H2'
+        22621 = '22H2'
+        22631 = '23H2'
+        26100 = '24H2'
+        26200 = '25H2'
+        26300 = '26H2'
+        28000 = '26H1'
+    }
+    $builds = @($Images.Build | Sort-Object -Unique)
+    if ($builds.Count -ne 1 -or $Images.Edition -like 'Server*' -or $Images.Name -match '\bServer\b') { return '' }
+    return [string]$releases[[int]$builds[0]]
+}
+
+function Get-IsoOutputPath {
+    param([string]$Folder,[string]$BaseName,[string]$Release)
+    $suffix = '_DriversAdded_iXploiD_.iso'
+    $stem = $BaseName -replace '(?:_DriversAdded_iXploiD_)+$', ''
+    if ($Release) {
+        $tag = '(?<![a-z0-9])\d{2}H[12](?![a-z0-9])'
+        if ($stem -match $tag) {
+            $stem = $stem -replace $tag,$Release
+        } else {
+            $stem += "_$Release"
+        }
+    }
+    $path = Join-Path $Folder ($stem + $suffix)
+    $copyNumber = 2
+    while ([IO.File]::Exists($path)) {
+        $path = Join-Path $Folder "$stem ($copyNumber)$suffix"
+        $copyNumber++
+    }
+    $path
+}
+
 function Clear-WritableFile {
     param([string]$Path)
     $file = Get-Item -LiteralPath $Path

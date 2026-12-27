@@ -184,6 +184,12 @@ try {
     $installSource = $installFiles[0]
     $bootImages = @(Invoke-Step 'Inspect boot image indexes' { Get-WimMetadata $bootSource } -End $(if ($ReviewOnly) { 87 } else { 5 }))
     $installImages = @(Invoke-Step 'Inspect Windows editions' { Get-WimMetadata $installSource -Installation } -End $(if ($ReviewOnly) { 90 } else { 6 }))
+    $release = Get-WindowsRelease -Images $installImages
+    if ($release) {
+        Write-Status "Detected Windows release $release from installation build $($installImages[0].Build)."
+    } else {
+        Write-Status 'No single Windows release identified. Keeping the source name without adding a release tag.'
+    }
     $volumeLabel = Get-IsoVolumeLabel -Images $installImages
     Write-Status "Output ISO volume label $volumeLabel"
     if ($ReviewOnly) {

@@ -58,13 +58,7 @@ Invoke-Step 'Add the driver report to the ISO root' {
     $lines = @('Drivers Added by iXploiD', '') + $included + @('For manual loading, browse to Drivers on the installation volume.')
     [IO.File]::WriteAllLines($report,[string[]]$lines,[Text.Encoding]::UTF8)
 } -End 91
-$suffix = '_DriversAdded_iXploiD_.iso'
-$outputIso = Join-Path $outputFolder ($source.BaseName + $suffix)
-$copyNumber = 2
-while ([IO.File]::Exists($outputIso)) {
-    $outputIso = Join-Path $outputFolder "$($source.BaseName) ($copyNumber)$suffix"
-    $copyNumber++
-}
+$outputIso = Get-IsoOutputPath -Folder $outputFolder -BaseName $source.BaseName -Release $release
 $pendingIso = Join-Path $stage 'pending.iso'
 $bootFiles = 'bootmgr','bootmgr.efi','boot\bcd','boot\boot.sdi','boot\bootfix.bin','boot\bootsect.exe','boot\etfsboot.com','efi\boot\bootx64.efi','efi\microsoft\boot\bcd',$uefi,'sources\boot.wim'
 $orderPath = Join-Path $stage 'BootOrder.txt'
@@ -85,6 +79,7 @@ $buildResult = Invoke-Step 'Save the finished ISO' {
     [pscustomobject]@{
         Source = $IsoPath
         Output = $outputIso
+        Release = $release
         VolumeLabel = $volumeLabel
         BootIndexes = $bootImages.Index
         WindowsDrivers = $false
